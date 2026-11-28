@@ -73,14 +73,14 @@ test("when /api/info reports source real the modal says REAL, that only the gate
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(CLAIM);
 });
 
-test("with the API unreachable the modal still opens on MOCK with the release claim notice, and the unreachable alert stays; presenter mode does not bring the banner back", async () => {
+test("with the API unreachable no modal opens (the mode is not known) and the unreachable alert stays; presenter mode does not bring the banner back", async () => {
   globalThis.fetch = vi.fn(() => Promise.reject(new Error("down")));
   const first = render(<App />);
   expect(await screen.findAllByRole("alert")).not.toHaveLength(0);
-  expect(screen.getByTestId("mode-modal")).toHaveTextContent(CLAIM);
-  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/MOCK/);
+  expect(screen.queryByTestId("mode-modal")).toBeNull();
   expect(screen.queryByTestId("release-banner")).toBeNull();
   first.unmount();
+  sessionStorage.setItem("agi-mode-seen-mock", "1"); // the modal owns the keyboard while open; this part is about presenter keys
   fakeApi();
   render(<App />);
   await screen.findByRole("option", { name: /Unattended hold/ });

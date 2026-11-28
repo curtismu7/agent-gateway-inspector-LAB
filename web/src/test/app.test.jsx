@@ -289,6 +289,7 @@ test("a settings request for live is shown as refused at load, and the page open
 });
 
 test("presenter mode (P, Esc): the mode stays, the toggle, Reset and theme go; typing in the picker does not toggle it", async () => {
+  sessionStorage.setItem("agi-mode-seen-mock", "1"); // the modal owns the keyboard while open; this test is about presenter keys
   fakeApi();
   render(<App />);
   await screen.findByRole("option", { name: "Benign call" });

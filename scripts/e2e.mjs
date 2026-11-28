@@ -54,7 +54,7 @@ try {
   check((await page.locator('[data-testid="release-banner"]').count()) === 0, 'there is no release banner');
   await page.getByTestId('mode-modal-ok').click();
   check((await modal.count()) === 0, 'Got it closes the modal');
-  await page.reload();
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/info')), page.reload()]); // the modal waits for /api/info, so wait for it too
   await page.getByTestId('mode-badge').waitFor();
   check((await modal.count()) === 0, 'the modal does not come back after a reload in the same session');
   check((await page.getByText('No calls yet').count()) === 1, 'call list starts empty');
