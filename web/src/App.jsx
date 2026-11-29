@@ -299,7 +299,7 @@ export default function App() {
       {health && !health.unreachable && health.state !== "ready" && <div className="banner" data-state="warn" role="alert">Server health is {health.state}. Run <code>npm run doctor</code>.</div>}
       <main id="main" tabIndex={-1} className="page">
 
-        <PrivilegeCheck />
+        <PrivilegeCheck key={source} /> {/* the vendored card checks once on mount: a new key re-runs it when the armed source changes, so it never shows the old mode's answer */}
         <section className="card picker" aria-label="Run a scenario">
           <h2 className="picker__title"><span className="step-num" data-n="1" aria-hidden="true"></span>Run a scenario</h2>
           <label htmlFor="scenario-select">Scenario</label>

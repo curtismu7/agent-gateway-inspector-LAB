@@ -113,6 +113,19 @@ test("the header chip follows the server's source: Mock says Mock, Real says Rea
   expect(api.armed).toBe("mock");
 });
 
+test("the gateway card re-runs when the armed source changes, so it never keeps the other mode's answer", async () => {
+  const api = fakeApi({ realConfigured: true });
+  render(<App />);
+  await screen.findByRole("option", { name: /Unattended hold/ });
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  const checks = () => api.requests.filter((r) => r.url === "/api/gateway-check" && r.method === "POST").length;
+  await waitFor(() => expect(checks()).toBe(1)); // once on mount
+  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await waitFor(() => expect(checks()).toBe(2)); // again once Real is armed
+  await new Promise((r) => setTimeout(r, 2500)); // and not on every poll
+  expect(checks()).toBe(2);
+}, 20000);
+
 test("a stale tab catches up: the poll re-reads /api/info, so Real armed from another tab shows (modal, chip, toggle) and a server restart that forgets it shows Mock again", async () => {
   const api = fakeApi({ realConfigured: true });
   render(<App />);
