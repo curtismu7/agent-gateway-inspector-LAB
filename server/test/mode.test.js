@@ -1,4 +1,4 @@
-// The Mock/Live toggle: Live is refused. The page opens in mock whatever the settings ask for, the server says which guards fail,
+// The Mock/Real toggle: the engine's Live is refused. The page opens in mock whatever the settings ask for, the server says which guards fail,
 // and the shared settings file gives this app one key and nothing else. A bare MODE is never read.
 import test from 'node:test';
 import assert from 'node:assert/strict';

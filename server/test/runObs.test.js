@@ -356,14 +356,14 @@ async function fakeDoor(t, answers = {}) {
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
-    req.on('end', () => {
+    req.on('end', async () => {
       if (req.method === 'DELETE') return res.writeHead(200).end();
       const m = JSON.parse(raw || '{}');
       seen.push(m.method);
       const reply = (status, body) => res.writeHead(status, { 'content-type': 'application/json', 'mcp-session-id': 'fake-session' }).end(JSON.stringify(body));
       if (m.method === 'notifications/initialized') return res.writeHead(202).end();
       if (m.method === 'initialize') return reply(200, { jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18', serverInfo: { name: 'fake-door' }, capabilities: {} } });
-      const a = (answers[m.method] ?? (() => ({ status: 200, body: { result: {} } })))(m);
+      const a = await (answers[m.method] ?? (() => ({ status: 200, body: { result: {} } })))(m); // an answer may be a promise: a test can hold a reply back
       if (a.drop) return req.socket.destroy(); // the call never completes
       return reply(a.status, { jsonrpc: '2.0', id: m.id, ...a.body });
     });
@@ -442,6 +442,40 @@ test('a run that is still waiting says so, and the head moves when a row joins',
   const h2 = (await get(`/api/run-observability/head?runId=${r.runId}`)).json;
   assert.ok(h2.cursor > h1.cursor);
   assert.equal(h2.open, false);
+});
+
+test('/api/gateway-check in Mock names the real reason: a configured gateway is not armed, an unconfigured one is not configured', async (t) => {
+  const door = await fakeDoor(t, GOOD);
+  const armed = await boot(t, { env: doorEnv(door.port) });
+  const notArmed = await armed.post('/api/gateway-check');
+  assert.equal(notArmed.status, 409);
+  assert.equal(notArmed.json.realReason, 'A gateway is configured; choose Real in the header to arm the check.');
+  assert.doesNotMatch(notArmed.json.realReason, /not configured/i);
+  assert.deepEqual(door.seen, [], 'a refused check never touches the gateway');
+  const bare = await boot(t, { env: { STANDALONE_ENV: '/nonexistent/agi.env', HOME: '/nonexistent' } });
+  const none = await bare.post('/api/gateway-check');
+  assert.equal(none.status, 409);
+  assert.match(none.json.realReason, /Real is not configured: set AGI_GW_URL/);
+});
+
+test('choosing Mock while a gateway check is in flight does not break it: the check finishes on the door it started with (no TypeError, no 500)', async (t) => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const door = await fakeDoor(t, { ...GOOD, 'tools/list': async () => { await held; return GOOD['tools/list'](); } });
+  const { post, get } = await boot(t, { env: doorEnv(door.port) });
+  assert.equal((await post('/api/mode', { source: 'real' })).status, 200);
+  const pending = post('/api/gateway-check');
+  for (let i = 0; i < 200 && !door.seen.includes('tools/list'); i += 1) await new Promise((r) => setTimeout(r, 25));
+  assert.ok(door.seen.includes('tools/list'), 'the check is waiting on tools/list');
+  assert.equal((await post('/api/mode', { source: 'mock' })).status, 200);
+  assert.equal((await get('/api/info')).json.source, 'mock');
+  release();
+  const out = await pending;
+  assert.equal(out.status, 200, JSON.stringify(out.json));
+  assert.equal(out.json.listing.ok, true);
+  assert.ok(out.json.refusal, 'the probe ran on the same door');
+  assert.equal(out.json.gateway, `http://127.0.0.1:${door.port}`);
+  assert.equal((await post('/api/gateway-check')).status, 409, 'the next check is refused: Mock is chosen');
 });
 
 test('Real: one gateway check is one Real run of response rows under Agent gateway; no person or agent row, nothing logged, no key', async (t) => {

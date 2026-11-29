@@ -62,7 +62,7 @@ All standalone apps read one settings file, `~/Development/.env` (mode 600). `ST
 
 | Key | Required | What it does |
 | --- | --- | --- |
-| `GATEWAY_INSPECTOR_MODE` | optional | The mode the page opens in: `mock` (the default) or `live`. `live` is refused (see "Mock and live modes"), so the page opens in Mock either way. Anything else stops the server with an error. |
+| `GATEWAY_INSPECTOR_MODE` | optional | The mode the page opens in: `mock` (the default) or `live`. `live` is refused (see "Mock and live modes"), so scenarios run on the stub either way. Anything else stops the server with an error. |
 
 The server port is not in the file: apps keep their port defaults in code. `PORT` and `GATEWAY_INSPECTOR_BIND` are environment variables (see the next section and the Docker section). This app needs no credential of any kind and lists no admin or worker key.
 
@@ -84,9 +84,11 @@ Other ports this app uses, all inside 5850-5899: the stub tool servers on 5851-5
 
 ## Mock and live modes
 
-- The header has a **Mock / Live** toggle on every page (the Inspector and the Diagram tab). It shows the mode as `Mode: Mock`, and the page opens on a modal that says the same (MOCK).
+- The header has a **Mock / Real** toggle on every page (the Inspector and the Diagram tab). It shows the mode as `Mode: Mock` or `Mode: Real` (the server's armed source, re-read every 2 seconds), and the page opens on a modal that says the same (MOCK or REAL).
 - **Mock** is the in-process stub gateway and the three stub tool servers. Everything in this README runs in Mock.
-- **Live** is refused. `GET /api/info` answers `{"mode":"mock","live":{"available":false,"failed":[...]}}`. Live passes only when every guard passes: the owner opted in with `GATEWAY_INSPECTOR_MODE=live`, the server is bound to loopback or `GATEWAY_INSPECTOR_BIND` is set (any value of it passes this guard, so it is a weak check and says nothing about the address), and there is a live gateway to talk to. The last guard cannot pass because there is none. Pressing Live changes nothing and sends no request; it shows the reason and leaves Mock selected. Pressing Mock clears the message.
+- **Real** arms only the Privilege gateway check, and only when a gateway is configured (see "Real mode" below). Scenario runs, the four scope layers and the hold go through the stub in every mode, so the trace under the Run result is the stub's in Real too. Pressing Real without a gateway changes nothing and sends no request; it shows the server's reason. Pressing Mock disarms it.
+- **Real is process-global, not per visitor.** The armed state lives in the server process: after anyone arms Real, every page load (the Privilege gateway card posts `/api/gateway-check` on mount) fires a real `tools/list` and a refusal probe with the agent key, for every visitor, until Mock is chosen or the server restarts. Open pages notice the change within 2 seconds.
+- **The engine's Live is refused.** `GET /api/info` answers `{"mode":"mock","live":{"available":false,"failed":[...]}}`. Live passes only when every guard passes: the owner opted in with `GATEWAY_INSPECTOR_MODE=live`, the server is bound to loopback or `GATEWAY_INSPECTOR_BIND` is set (any value of it passes this guard, so it is a weak check and says nothing about the address), and there is a live gateway to talk to. The last guard cannot pass because there is none.
 - **What Privilege did** (under the Run result): for each call of the run, the request the simulated agent sent to the stub gateway, the answer it got and the decisions in between, in the order `policy.js` evaluates them (agent, tool, arguments, token, the four scope layers, rate limit, rules, then the approval and the tool server). It is the family's shared trace panel, vendored and pinned in `web/src/gateway-trace/`. There is no HTTP call here, so the request and answer are a lab-shaped rendering of the in-process call (host `agent-gateway.invalid`); the decisions are labelled as computed by the stub, and a call still waiting for you appears once you answer it.
 - **Presenter mode** (press `P`, or the Presenter button; `Esc` leaves). It enlarges the text and removes the toggle, Reset and theme buttons. The mode chip stays.
 - **Reset** (header button) clears the calls and starts a new audit epoch, and puts the diagram boxes back where they started.

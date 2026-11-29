@@ -14,6 +14,8 @@ import { stdoutLine } from './runObs.js';
 
 // The reason the Mock/Real toggle gives for Real when the gateway settings are absent.
 export const LIVE_REFUSAL = 'Real is not configured: set AGI_GW_URL, AGI_GW_APPS and at least one AGI_GW_KEY_<NAME> in the shared settings file (~/Development/.env, or STANDALONE_ENV). Mock keeps working.';
+// The reason /api/gateway-check gives in Mock when a gateway IS configured: it is configured, just not armed.
+export const NOT_ARMED = 'A gateway is configured; choose Real in the header to arm the check.';
 // Real mode reads the one shared settings file for the gateway-hop keys this app allows (prefix AGI_).
 // The agent key is write-only: gatewayReal scrubs it from every message and error.
 import fsReal from 'node:fs';
@@ -70,10 +72,11 @@ export function createApp({ runtime, health, webDist = null, env = process.env, 
   api.use(express.json({ limit: '2kb' }));
   api.use((req, _res, next) => { req.rt = runtime; next(); });
 
-  // The Mock/Live toggle. The page opens in the default mode from the settings and the server says whether live can be selected.
-  // It cannot: every guard in config.js must pass and the last one never does. There is no route that switches the server's mode:
-  // it has one, mock. A bad mode value never gets this far: startHttpServer calls modeFrom first and refuses to start (createApp
-  // used directly would fall back to mock here, and the doctor reports the bad value).
+  // The Mock/Real toggle. The page opens in the default mode from the settings and the server says whether live can be selected.
+  // The engine's Live cannot: every guard in config.js must pass and the last one never does, so scenarios always run on the stub.
+  // POST /api/mode only arms or disarms Real, the gateway check. A bad mode value never gets this far: startHttpServer calls
+  // modeFrom first and refuses to start (createApp used directly would fall back to mock here, and the doctor reports the bad value).
+  // realDoor is process-global, not per visitor: once anyone arms Real it stays armed for every page until Mock is chosen or the server restarts.
   let realDoor = null; // set by POST /api/mode {source:'real'}; /api/info reports it as source (the page's modal reads it)
   api.get('/info', (_req, res) => {
     let requested = 'mock';
@@ -106,20 +109,21 @@ export function createApp({ runtime, health, webDist = null, env = process.env, 
   // One real gateway check: tools/list through the door with the agent key, then the refusal shape for a
   // tool the key's policy does not grant. The gateway's own words come back unaltered (keys scrubbed).
   api.post('/gateway-check', wrap(async (req, res) => {
-    if (!realDoor) return res.status(409).json({ error: 'real_not_available', realReason: LIVE_REFUSAL });
+    const door = realDoor; // one read: choosing Mock while a check is in flight must not null it under the awaits below
+    if (!door) return res.status(409).json({ error: 'real_not_available', realReason: realDoorFrom(env) ? NOT_ARMED : LIVE_REFUSAL });
     if (!onlyKeys(req.body, ['app', 'caller'])) return bad(res, 'the only accepted body fields are { "app", "caller" }');
-    const app = String(req.body?.app || realDoor.apps[0]);
-    if (!realDoor.apps.includes(app)) return bad(res, `app must be one of ${realDoor.apps.join(', ')}`);
-    const caller = req.body?.caller && realDoor.callers.some((c) => c.id === req.body.caller) ? req.body.caller : realDoor.callers[0].id;
+    const app = String(req.body?.app || door.apps[0]);
+    if (!door.apps.includes(app)) return bad(res, `app must be one of ${door.apps.join(', ')}`);
+    const caller = req.body?.caller && door.callers.some((c) => c.id === req.body.caller) ? req.body.caller : door.callers[0].id;
     const log = req.rt.runLog; // rule 27: each reply the lab received is stamped once and recorded as one Real run
     const startedAt = log.stamp();
-    const listing = await realDoor.list(app, caller);
+    const listing = await door.list(app, caller);
     const listedAt = log.stamp();
-    const out = { app, caller, gateway: realDoor.origin, ...(realDoor.version ? { version: realDoor.version } : {}), listing };
+    const out = { app, caller, gateway: door.origin, ...(door.version ? { version: door.version } : {}), listing };
     let probedAt;
     if (listing.ok) {
       // The refusal probe: a tool name nothing grants. The gateway's refusal layer is the evidence.
-      out.refusal = await realDoor.call(app, caller, 'gateway_inspector_refusal_probe_tool', {});
+      out.refusal = await door.call(app, caller, 'gateway_inspector_refusal_probe_tool', {});
       probedAt = log.stamp();
     }
     log.recordGatewayCheck({ app, caller, startedAt, listing, listedAt, probe: out.refusal, probedAt });

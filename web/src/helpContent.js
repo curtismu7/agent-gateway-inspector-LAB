@@ -29,7 +29,7 @@ export const HELP_SECTIONS = [
   {
     heading: "Mode honesty",
     body: [
-      "Mock by default. The header chip says \"Mode: Mock\" and the page opens on a MOCK modal. Real adds only the gateway check, and only when the settings file sets a gateway (AGI_GW_*); without one, pressing Real shows the server's reason. Scenario runs always go through the stub, and the release has no live path until it is on our tenant.",
+      "Mock by default. The header chip says \"Mode: Mock\" (\"Mode: Real\" once Real is armed) and the page opens on a MOCK modal. Real adds only the gateway check, and only when the settings file sets a gateway (AGI_GW_*); without one, pressing Real shows the server's reason. Scenario runs always go through the stub, and the release has no live path until it is on our tenant.",
       "The approver here is whoever can reach the page; a real one is a separate, authenticated channel. The page never prints the approval code."
     ]
   },

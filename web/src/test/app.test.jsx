@@ -286,7 +286,7 @@ test("rule 19: mock→mock posts /api/mode, gets the server's answer and the pag
 test("a settings request for live is shown as refused at load, and the page opens in Mock", async () => {
   fakeApi({ requested: "live" });
   render(<App />);
-  expect(await screen.findByTestId("live-note")).toHaveTextContent(/GATEWAY_INSPECTOR_MODE=live is set and is refused too/);
+  expect(await screen.findByTestId("live-note")).toHaveTextContent(/GATEWAY_INSPECTOR_MODE=live is set and is refused: scenarios always run on the in-process stub\. Real \(header\) adds only the gateway check/);
   expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
 });
 

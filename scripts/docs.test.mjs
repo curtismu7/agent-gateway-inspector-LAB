@@ -89,7 +89,12 @@ test('the docs carry the release claim label, the swagger tags and the lab-inven
   }
   assert.match(read('README.md'), /Real is only a gateway check/);
   assert.match(read('README.md'), /\*\*Mock mode \(the default\)/);
-  assert.doesNotMatch(read('README.md'), /Live is refused|the only mode that runs/);
+  // Markdown-tolerant: the emphasis marks are stripped first, so a bold "**Live** is refused" is caught too. Only the engine's Live may be called refused.
+  const plain = (f) => read(f).replace(/[*_`]/g, '');
+  assert.doesNotMatch(plain('README.md'), /(?<!engine's )Live is refused|the only mode that runs/);
+  assert.match(plain('README.md'), /Mock \/ Real toggle/);
+  assert.match(plain('README.md'), /Real is process-global/);
+  assert.doesNotMatch(plain('README.md'), /Mock \/ Live/);
 });
 
 test('every field the architecture doc tags as a console swagger name is exposed by the server under the lab name the doc gives', () => {
@@ -101,7 +106,7 @@ test('every field the architecture doc tags as a console swagger name is exposed
 test('the talk track matches the page: the Mode chip, the Mock modal, the Mock/Real toggle with Real a gateway check only, presenter mode, and no stale DEMO badge', () => {
   const talk = read('docs/talk-track.md');
   for (const t of ['Mode: Mock', 'Mock modal', 'Real', 'gateway check', 'presenter mode', 'Esc']) assert.ok(talk.includes(t), t);
-  assert.doesNotMatch(talk, /Live is refused/);
+  assert.doesNotMatch(talk.replace(/[*_`]/g, ''), /(?<!engine's )Live is refused/);
   assert.doesNotMatch(talk, /DEMO badge/);
   const orient = talk.split('\n').find((l) => l.startsWith('1. **Orient'));
   for (const t of ['Mode: Mock', 'Press Real', 'gateway check', 'Press P', 'Esc']) assert.ok(orient?.includes(t), `step 1: ${t}`);

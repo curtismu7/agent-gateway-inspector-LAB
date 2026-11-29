@@ -10,7 +10,7 @@ Start: `npm run build && npm start`, open http://127.0.0.1:5850/ on the Inspecto
 
 ## Live steps
 
-1. **Orient (20s).** Point at the "Mode: Mock" chip in the header, the call list on the left, call detail on the right. Say: "Everything here is simulated and local. No real gateway, no tenant." Press Real in the header toggle: with no gateway configured a note says Real is not available and the page stays in Mock (the chip still says Mock); with one, Real arms only the gateway check, and the modal says REAL. Press P for presenter mode: the mode chip stays, the toggle, Reset and theme buttons go; Esc leaves.
+1. **Orient (20s).** Point at the "Mode: Mock" chip in the header, the call list on the left, call detail on the right. Say: "Everything here is simulated and local. No real gateway, no tenant." Press Real in the header toggle: with no gateway configured a note says Real is not available and the page stays in Mock (the chip still says Mock); with one, Real arms only the gateway check, and the chip says "Mode: Real" and the modal says REAL (scenario runs still go through the stub). Press P for presenter mode: the mode chip stays, the toggle, Reset and theme buttons go; Esc leaves.
 2. **Allow.** In the Scenario picker choose "Benign call", press Run. Click the call. Say: "A support agent reads a ticket it is entitled to. Allow, forwarded, and the rule that matched is shown."
 3. **Deny on scope.** Choose "Scope-exceeding call", Run. Say: "Same agent tries to move money. It never held that scope, so no rule is even consulted."
 4. **Deny on injection.** Choose "Prompt-injected tool argument", Run. Open the detail. Say: "Instruction-like text in an argument is denied before the tool sees it. Note the text is shown inert, hidden characters as chips."
