@@ -3,7 +3,7 @@ export const HELP_SECTIONS = [
   {
     heading: "What this lab is",
     body: [
-      "When AI agents call tools, something has to decide allow, deny or pause-for-a-human, and leave a record nobody can quietly edit. This lab shows that decision point with a stub gateway and stub tool servers on loopback. No real gateway, no tenant, nothing real is called."
+      "When AI agents call tools, something has to decide allow, deny or pause-for-a-human, and leave a record nobody can quietly edit. This lab shows that decision point with a stub gateway and stub tool servers on loopback. In Mock no real gateway, no tenant, nothing real is called."
     ]
   },
   {
@@ -29,7 +29,7 @@ export const HELP_SECTIONS = [
   {
     heading: "Mode honesty",
     body: [
-      "Mock only. The header chip says \"Mode: Mock\" and the page opens on a MOCK modal. Pressing Live is refused with the server's reason: there is no live gateway to talk to, so no live path until the release is on our tenant.",
+      "Mock by default. The header chip says \"Mode: Mock\" and the page opens on a MOCK modal. Real adds only the gateway check, and only when the settings file sets a gateway (AGI_GW_*); without one, pressing Real shows the server's reason. Scenario runs always go through the stub, and the release has no live path until it is on our tenant.",
       "The approver here is whoever can reach the page; a real one is a separate, authenticated channel. The page never prints the approval code."
     ]
   },

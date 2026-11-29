@@ -21,7 +21,7 @@ Port 5850; allowed range 5850-5899 (stubs 5851-5853, dev UI 5860, e2e 5870, test
 
 ## Rules that bite here
 
-- Mock/Live toggle in the header on every page, mode shown, the page opens on a modal that says the same mode (Mock or Real). **Live is refused** (no live gateway; `server/src/config.js` guards, `GET /api/info`). Do not add a path that makes it live without the owner. Settings: the shared file `~/Development/.env` (`STANDALONE_ENV` overrides), read with `util.parseEnv`, only `GATEWAY_INSPECTOR_MODE`; never a bare `MODE`, never `process.env.MODE`.
+- Mock/Live toggle in the header on every page, mode shown, the page opens on a modal that says the same mode (Mock or Real). **Real is only the Privilege gateway check** (`POST /api/mode`, needs `AGI_GW_*`; `GET /api/info` reports `source` from the server's armed state, and the modal follows it). The engine's Live is refused (`GATEWAY_INSPECTOR_MODE=live`, `server/src/config.js` guards). Do not add a path that makes scenarios live without the owner. Settings: the shared file `~/Development/.env` (`STANDALONE_ENV` overrides), read with `util.parseEnv`, only `GATEWAY_INSPECTOR_MODE`; never a bare `MODE`, never `process.env.MODE`.
 - Loopback only: bind `127.0.0.1`; keep the Host (421) and Origin/Sec-Fetch-Site (403) guards in front of every route, static files included.
 - No real network, tenants or credentials. Mock data only; the approval code is labelled demo data. No identifiers from other projects: only `.example` / `.invalid` hosts.
 - Inert text: every agent or upstream string is redacted and shown as text (hidden characters as `[U+XXXX]`), never as markup.
@@ -44,7 +44,7 @@ Port 5850; allowed range 5850-5899 (stubs 5851-5853, dev UI 5860, e2e 5870, test
 - `server/test/gateway.test.js`, `policy.test.js`: pause/approve, deny by default, scope, rate limit.
 - `server/test/scopelayers.test.js`, `hold.test.js`, `holdapi.test.js`, `policymutation.test.js`: the four scope layers, holds, single-use call-bound approvals, zero outbound, Reset, mutation of every policy field.
 - `server/test/runObs.test.js`, `scripts/run-observability.pin.test.mjs`, `web/src/test/runObs.test.jsx`: the run record (one run per record, honest rows, the stdout line through the shared `classify()`, the mode stored on the run, the Real replies, a throwing recorder), the vendored pin, no reader or Docker socket.
-- `server/test/audit.test.js`, `api.test.js`: append-only trail, tamper detection. `server/test/mode.test.js`: Live is refused, the settings reader takes one key.
+- `server/test/audit.test.js`, `api.test.js`: append-only trail, tamper detection. `server/test/mode.test.js`: engine Live is refused, the settings reader takes one key.
 - `server/test/static.test.js`, `web/src/test/`: UI CSP, inert text, code never rendered, the Mock/Live toggle, presenter mode.
 - `scripts/compose.test.mjs`: loopback-only container publish. `scripts/docs.test.mjs`: docs match the code. `scripts/repo.test.mjs`: README standard, CSS standard, CI, Node 26, no k8s.
 

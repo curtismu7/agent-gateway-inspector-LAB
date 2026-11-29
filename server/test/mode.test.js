@@ -59,6 +59,7 @@ test('every API answer that names a mode says mock, and the mode switch refuses 
   const stay = await request(port, 'POST', '/api/mode', { body: { source: 'mock' } });
   assert.equal(stay.status, 200);
   assert.equal(stay.json.source, 'mock');
+  assert.equal((await request(port, 'GET', '/api/info')).json.source, 'mock', 'a refused Real leaves /api/info saying mock');
   assert.equal((await request(port, 'POST', '/api/mode', { body: { source: 'live' } })).status, 400);
   assert.equal((await request(port, 'POST', '/api/mode', { body: {} })).status, 400);
   for (const m of ['PUT', 'PATCH']) {

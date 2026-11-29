@@ -87,8 +87,9 @@ test('the docs carry the release claim label, the swagger tags and the lab-inven
     for (const f of ['RequestID', 'FieldHash', 'ExpiresAt', 'GrantTTLSec', 'ConsumedAt', 'ConsumedByRequestID', 'DeniedBy', 'ExpiredAt']) assert.ok(read(d).includes(f), `${d} names ${f}`);
     assert.match(read(d), /NonHumanIdentity/, d);
   }
-  assert.match(read('README.md'), /Live is refused/);
-  assert.match(read('README.md'), /Mock mode/);
+  assert.match(read('README.md'), /Real is only a gateway check/);
+  assert.match(read('README.md'), /\*\*Mock mode \(the default\)/);
+  assert.doesNotMatch(read('README.md'), /Live is refused|the only mode that runs/);
 });
 
 test('every field the architecture doc tags as a console swagger name is exposed by the server under the lab name the doc gives', () => {
@@ -97,12 +98,13 @@ test('every field the architecture doc tags as a console swagger name is exposed
   assert.match(read('docs/architecture.md'), /`hold\.argsHash` \| `FieldHash`/);
 });
 
-test('the talk track matches the page: the Mode chip, the Mock modal, the Mock/Live toggle with Live refused, presenter mode, and no stale DEMO badge', () => {
+test('the talk track matches the page: the Mode chip, the Mock modal, the Mock/Real toggle with Real a gateway check only, presenter mode, and no stale DEMO badge', () => {
   const talk = read('docs/talk-track.md');
-  for (const t of ['Mode: Mock', 'Mock modal', 'Live', 'refused', 'presenter mode', 'Esc']) assert.ok(talk.includes(t), t);
+  for (const t of ['Mode: Mock', 'Mock modal', 'Real', 'gateway check', 'presenter mode', 'Esc']) assert.ok(talk.includes(t), t);
+  assert.doesNotMatch(talk, /Live is refused/);
   assert.doesNotMatch(talk, /DEMO badge/);
   const orient = talk.split('\n').find((l) => l.startsWith('1. **Orient'));
-  for (const t of ['Mode: Mock', 'Press Live', 'refused', 'Press P', 'Esc']) assert.ok(orient?.includes(t), `step 1: ${t}`);
+  for (const t of ['Mode: Mock', 'Press Real', 'gateway check', 'Press P', 'Esc']) assert.ok(orient?.includes(t), `step 1: ${t}`);
 });
 
 test('the README names the E2E_CHROMIUM override, and the e2e script has no stale demo-mode fixture', () => {

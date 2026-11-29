@@ -33,7 +33,7 @@
   {
     "id": "mock-mode",
     "term": "Mock mode",
-    "definition": "The only mode that runs. The header has a Mock/Live toggle and shows the mode, but Live is refused. Scripted agents call three stub tool servers on loopback ports 5851-5853 inside the same process. There is no real gateway, tenant or network beyond 127.0.0.1, and Live is refused: the four scope layers and the hold outcome have no live path until the Ping release is on our tenant."
+    "definition": "The default mode, and the only one the scenarios run in. The header has a Mock/Real toggle and shows the mode; Real adds only a gateway check, and only when a gateway is configured. Scripted agents call three stub tool servers on loopback ports 5851-5853 inside the same process. In Mock there is no real gateway, tenant or network beyond 127.0.0.1, and the four scope layers and the hold outcome have no live path until the Ping release is on our tenant."
   },
   {
     "id": "fail-closed",

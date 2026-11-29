@@ -37,9 +37,9 @@ const noteTraces = (prev, calls) => {
 const LIVE_REFUSED = "Live is refused: this app has no live gateway to talk to, because the Ping release it simulates is not on our tenant. It stays in mock.";
 
 // The Real-or-mock modal replaced the long release-claim banner. It shows nothing until /api/info answers (and nothing if it fails): the mode is not known. Its line keeps what the banner said that a viewer must not miss: everything is simulated,
-// the Ping release claim this app simulates is UNVERIFIED on our tenant, and Live is refused. The "Four scope checks" heading still carries the UNVERIFIED tag on every call.
+// the Ping release claim this app simulates is UNVERIFIED on our tenant, and Real is only a gateway check. The "Four scope checks" heading still carries the UNVERIFIED tag on every call.
 const MODE_LINES = {
-  mock: "Everything on this page is simulated: a stub gateway and stub tool servers on loopback, nothing real is called. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant, and Live is refused: there is no live gateway, so there is no live path until the release is on our tenant.",
+  mock: "Everything on this page is simulated: a stub gateway and stub tool servers on loopback, nothing real is called. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant. Real (header) adds only a gateway check, and only when the settings file sets a gateway (AGI_GW_*).",
   real: "The Privilege gateway check calls your real gateway door with an agent key; every scenario run still goes through the stub gateway and stub tool servers. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
 };
 
@@ -226,11 +226,12 @@ export default function App() {
   const realReason = info?.realReason || LIVE_REFUSED;
   const selectMode = async (m) => {
     if (modeBusy) return;
-    if (m === "live" && !realAvailable) { setLiveNote(realReason); return; }
+    if (m === "real" && !realAvailable) { setLiveNote(realReason); return; }
     setModeBusy(true);
     try {
-      await postMode(m === "live" ? "real" : "mock");
+      await postMode(m === "real" ? "real" : "mock");
       setLiveNote("");
+      try { setInfo(await getInfo()); } catch { /* keep the old info; the next load re-reads it */ }
       await refresh();
     } catch (e) { setLiveNote(e.message || realReason); } finally { setModeBusy(false); }
   };

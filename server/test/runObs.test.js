@@ -448,8 +448,11 @@ test('Real: one gateway check is one Real run of response rows under Agent gatew
   const door = await fakeDoor(t, GOOD);
   const { get, post, lines } = await boot(t, { env: doorEnv(door.port) });
   assert.equal((await get('/api/info')).json.realAvailable, true);
+  assert.equal((await get('/api/info')).json.source, 'mock', 'configured is not armed: the page still says mock');
   assert.equal((await post('/api/gateway-check')).status, 409, 'not Real yet');
   assert.equal((await post('/api/mode', { source: 'real' })).status, 200);
+  assert.equal((await get('/api/info')).json.source, 'real', 'after the switch /api/info reports the armed source, so a reloaded page shows REAL');
+  assert.equal((await get('/api/info')).json.mode, 'mock', 'scenario runs stay on the stub in every source');
   assert.deepEqual((await get('/api/run-observability')).json, { source: 'real', record: null, message: 'No gateway check yet in Real mode. Scenarios always run through the in-process stub, so their record is shown in Mock mode.' });
   const out = await post('/api/gateway-check');
   assert.equal(out.status, 200);

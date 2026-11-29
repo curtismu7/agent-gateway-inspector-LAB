@@ -74,6 +74,7 @@ export function createApp({ runtime, health, webDist = null, env = process.env, 
   // It cannot: every guard in config.js must pass and the last one never does. There is no route that switches the server's mode:
   // it has one, mock. A bad mode value never gets this far: startHttpServer calls modeFrom first and refuses to start (createApp
   // used directly would fall back to mock here, and the doctor reports the bad value).
+  let realDoor = null; // set by POST /api/mode {source:'real'}; /api/info reports it as source (the page's modal reads it)
   api.get('/info', (_req, res) => {
     let requested = 'mock';
     try { requested = modeFrom(env); } catch { /* the doctor reports it */ }
@@ -84,13 +85,12 @@ export function createApp({ runtime, health, webDist = null, env = process.env, 
     let version = null;
     try { version = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version || null; } catch { /* no version */ }
     res.json({
-      mode: 'mock', source: 'mock', requested, modes: MODES, live: refusal ? { available: false, ...refusal } : { available: true },
+      mode: 'mock', source: realDoor ? 'real' : 'mock', requested, modes: MODES, live: refusal ? { available: false, ...refusal } : { available: true },
       realAvailable: Boolean(door), realReason: door ? null : LIVE_REFUSAL, version,
     });
   });
 
   // Rule 19: the runtime mode is server-side. Switching to Real stores the door; the gateway checks run against it.
-  let realDoor = null;
   api.post('/mode', (req, res) => {
     const next = req.body?.source;
     if (next !== 'mock' && next !== 'real') return bad(res, 'source must be exactly "mock" or "real"');
