@@ -131,7 +131,7 @@ export default function App() {
     } catch (e) { setPollError(`Could not reach the gateway API: ${e.message}`); return null; }
   }, []);
 
-  // The server's armed source is process-global and can change under this page (another tab, a restart), so /api/info is read at mount, after
+  // The server's armed source belongs to this tab's token and can change under this page (it expires when idle, a restart drops it), so /api/info is read at mount, after
   // the page's own POST and on every poll. Only the newest read counts. A failed read keeps the last answer, says so, and is retried by the poll.
   const loadInfo = useCallback(async () => {
     const mine = ++infoSeq.current;

@@ -125,18 +125,18 @@ test("the gateway card re-runs when the armed source changes, so it never keeps 
   expect(checks()).toBe(2);
 }, 20000);
 
-test("a stale tab catches up: the poll re-reads /api/info, so Real armed from another tab shows (modal, chip, toggle) and a server restart that forgets it shows Mock again", async () => {
+test("a stale page catches up: the poll re-reads /api/info, so the source the server reports shows (modal, chip, toggle) and an arming the server forgets (idle expiry, restart) shows Mock again", async () => {
   const api = fakeApi({ realConfigured: true });
   render(<App />);
   await screen.findByRole("option", { name: /Unattended hold/ });
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
   expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
-  api.source = "real"; // armed by someone else
+  api.source = "real"; // the server reports this tab as armed
   await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real"), { timeout: 6000 });
   expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real");
   expect(screen.getByTestId("mode-select")).toHaveValue("real");
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
-  api.source = undefined; // the server restarted: realDoor is null again
+  api.source = undefined; // the server forgot the arming (it expired, or the server restarted)
   await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock"), { timeout: 6000 });
   expect(screen.getByTestId("mode-select")).toHaveValue("mock");
 }, 20000);

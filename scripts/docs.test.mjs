@@ -93,7 +93,7 @@ test('the docs carry the release claim label, the swagger tags and the lab-inven
   const plain = (f) => read(f).replace(/[*_`]/g, '');
   assert.doesNotMatch(plain('README.md'), /(?<!engine's )Live is refused|the only mode that runs/);
   assert.match(plain('README.md'), /Mock \/ Real toggle/);
-  assert.match(plain('README.md'), /Real is process-global/);
+  assert.match(plain('README.md'), /Real is armed per tab, not per server/);
   assert.doesNotMatch(plain('README.md'), /Mock \/ Live/);
 });
 

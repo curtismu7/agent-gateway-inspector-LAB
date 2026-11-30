@@ -11,6 +11,7 @@ import { DEFAULT_DIAGRAMS_DIR, diagramByName, loadDiagrams } from './diagramData
 import { MODES, liveRefusal, modeFrom } from './config.js';
 import { RunObsError } from './runObservability.js';
 import { stdoutLine } from './runObs.js';
+import { ARM_HEADER, createArmed } from './armed.js';
 
 // The reason the Mock/Real toggle gives for Real when the gateway settings are absent.
 export const LIVE_REFUSAL = 'Real is not configured: set AGI_GW_URL, AGI_GW_APPS and at least one AGI_GW_KEY_<NAME> in the shared settings file (~/Development/.env, or STANDALONE_ENV). Mock keeps working.';
@@ -50,7 +51,7 @@ const methods = (allow) => (_req, res) => res.set('Allow', allow).status(405).js
 // serving; startHttpServer passes DEFAULT_WEB_DIST. A missing directory serves a JSON 404 at /.
 // env: where the default mode comes from (GATEWAY_INSPECTOR_MODE). The mode is always mock: GET /api/info says so and says why live is refused.
 // diagramsDir: the diagram-studio/1 files (server/diagrams). They are read and validated here, so a bad file stops the server from starting.
-export function createApp({ runtime, health, webDist = null, env = process.env, diagramsDir = DEFAULT_DIAGRAMS_DIR, allowedHosts = parseAllowedHosts(env), port = serverPort(env) } = {}) {
+export function createApp({ runtime, health, webDist = null, env = process.env, diagramsDir = DEFAULT_DIAGRAMS_DIR, allowedHosts = parseAllowedHosts(env), port = serverPort(env), arming = {} } = {}) {
   // The default health is built after env is bound (its doctor reads the environment); a caller-provided one wins.
   health ||= createHealth({ demoId: 'agent-gateway-inspector', demoName: 'Agent Gateway Inspector LAB', version: '0.2.0', runChecks: (a) => defaultChecks(a), allPassed, env });
   const diagrams = loadDiagrams(diagramsDir);
@@ -76,9 +77,11 @@ export function createApp({ runtime, health, webDist = null, env = process.env, 
   // The engine's Live cannot: every guard in config.js must pass and the last one never does, so scenarios always run on the stub.
   // POST /api/mode only arms or disarms Real, the gateway check. A bad mode value never gets this far: startHttpServer calls
   // modeFrom first and refuses to start (createApp used directly would fall back to mock here, and the doctor reports the bad value).
-  // realDoor is process-global, not per visitor: once anyone arms Real it stays armed for every page until Mock is chosen or the server restarts.
-  let realDoor = null; // set by POST /api/mode {source:'real'}; /api/info reports it as source (the page's modal reads it)
-  api.get('/info', (_req, res) => {
+  // Arming is per client: POST /api/mode {source:'real'} returns a token (armToken) that the page sends back in the x-arm-token header, and the
+  // server keeps the door only for that token (armed.js: idle expiry, size cap). A request without a currently armed token is in Mock.
+  const armed = createArmed(arming);
+  const doorFor = (req) => armed.door(req.get(ARM_HEADER)); // this client's armed door, or null
+  api.get('/info', (req, res) => {
     let requested = 'mock';
     try { requested = modeFrom(env); } catch { /* the doctor reports it */ }
     const refusal = liveRefusal(env);
@@ -88,7 +91,7 @@ export function createApp({ runtime, health, webDist = null, env = process.env, 
     let version = null;
     try { version = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version || null; } catch { /* no version */ }
     res.json({
-      mode: 'mock', source: realDoor ? 'real' : 'mock', requested, modes: MODES, live: refusal ? { available: false, ...refusal } : { available: true },
+      mode: 'mock', source: doorFor(req) ? 'real' : 'mock', requested, modes: MODES, live: refusal ? { available: false, ...refusal } : { available: true },
       realAvailable: Boolean(door), realReason: door ? null : LIVE_REFUSAL, version,
     });
   });
@@ -98,18 +101,19 @@ export function createApp({ runtime, health, webDist = null, env = process.env, 
     const next = req.body?.source;
     if (next !== 'mock' && next !== 'real') return bad(res, 'source must be exactly "mock" or "real"');
     if (next === 'real') {
-      realDoor = realDoorFrom(env);
-      if (!realDoor) return res.status(409).json({ error: 'real_not_available', source: 'mock', realAvailable: false, realReason: LIVE_REFUSAL, message: LIVE_REFUSAL });
-      return res.json({ source: 'real', realAvailable: true, realReason: null, doors: realDoor.apps, gateway: realDoor.origin });
+      const door = realDoorFrom(env);
+      if (!door) { armed.disarm(req.get(ARM_HEADER)); return res.status(409).json({ error: 'real_not_available', source: 'mock', realAvailable: false, realReason: LIVE_REFUSAL, message: LIVE_REFUSAL }); }
+      const armToken = armed.arm(door, req.get(ARM_HEADER)); // the page keeps this in sessionStorage; it is never part of /api/info
+      return res.json({ source: 'real', realAvailable: true, realReason: null, doors: door.apps, gateway: door.origin, armToken });
     }
-    realDoor = null;
+    armed.disarm(req.get(ARM_HEADER));
     return res.json({ source: 'mock', realAvailable: Boolean(realDoorFrom(env)), realReason: null, message: 'Back in mock: every call runs through the in-process stub gateway again.' });
   });
 
   // One real gateway check: tools/list through the door with the agent key, then the refusal shape for a
   // tool the key's policy does not grant. The gateway's own words come back unaltered (keys scrubbed).
   api.post('/gateway-check', wrap(async (req, res) => {
-    const door = realDoor; // one read: choosing Mock while a check is in flight must not null it under the awaits below
+    const door = doorFor(req); // one read: choosing Mock while a check is in flight must not null it under the awaits below
     if (!door) return res.status(409).json({ error: 'real_not_available', realReason: realDoorFrom(env) ? NOT_ARMED : LIVE_REFUSAL });
     if (!onlyKeys(req.body, ['app', 'caller'])) return bad(res, 'the only accepted body fields are { "app", "caller" }');
     const app = String(req.body?.app || door.apps[0]);
@@ -143,13 +147,13 @@ export function createApp({ runtime, health, webDist = null, env = process.env, 
   api.route('/run-observability/head').get((req, res) => {
     const q = runQuery(req, res);
     if (!q) return undefined;
-    const source = realDoor ? 'real' : 'mock';
+    const source = doorFor(req) ? 'real' : 'mock';
     return res.json({ source, ...(req.rt.runLog.head(source, q.asked) ?? { runId: null }) });
   }).all(methods('GET'));
   api.route('/run-observability').get(wrap(async (req, res) => {
     const q = runQuery(req, res);
     if (!q) return undefined;
-    const source = realDoor ? 'real' : 'mock';
+    const source = doorFor(req) ? 'real' : 'mock';
     let run;
     try { run = await req.rt.runLog.record(source, q.asked); } catch (e) {
       if (e instanceof RunObsError) return res.status(e.status).json({ error: e.code, message: e.message });

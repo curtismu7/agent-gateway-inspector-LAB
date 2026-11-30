@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createApp } from '../src/app.js';
+import { createArmed } from '../src/armed.js';
 import { createGateway } from '../src/gateway.js';
 import { createRuntime } from '../src/runtime.js';
 import { KEEP_RUNS, MAX_RUN_ROWS, createRunLog, decisionLine, gatewayCheckEvents, lineValue, rowsOf, stdoutLine } from '../src/runObs.js';
@@ -374,16 +375,29 @@ async function fakeDoor(t, answers = {}) {
 }
 const KEY = 'fake-agent-key-0123456789abcdef';
 const doorEnv = (port) => ({ AGI_GW_URL: `http://127.0.0.1:${port}`, AGI_GW_APPS: 'demo-door', AGI_GW_KEY_TESTER: KEY, STANDALONE_ENV: '/nonexistent/agi.env', HOME: '/nonexistent' });
-async function boot(t, { env = {} } = {}) {
+// A client is one visitor: it keeps the arming token POST /api/mode {source:'real'} hands back and sends it on every later request,
+// as the page does. boot() returns the first client's get/post; client() makes another visitor.
+async function boot(t, { env = {}, arming } = {}) {
   const base = await ports(4);
   const { rt, lines } = await mk(t, { stubBase: base });
   const port = base + 3;
-  const server = createApp({ runtime: rt, env }).listen(port, '127.0.0.1');
+  const server = createApp({ runtime: rt, env, ...(arming ? { arming } : {}) }).listen(port, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   t.after(async () => { server.closeAllConnections(); await new Promise((r) => server.close(r)); });
-  const get = (path) => request(port, 'GET', path);
-  const post = (path, body = {}) => request(port, 'POST', path, { body });
-  return { rt, lines, port, get, post };
+  const client = () => {
+    const me = { token: null };
+    const headers = () => (me.token ? { 'x-arm-token': me.token } : {});
+    me.get = (path) => request(port, 'GET', path, { headers: headers() });
+    me.post = async (path, body = {}) => {
+      const r = await request(port, 'POST', path, { body, headers: headers() });
+      if (path === '/api/mode' && r.json?.armToken) me.token = r.json.armToken;
+      else if (path === '/api/mode' && body.source === 'mock') me.token = null;
+      return r;
+    };
+    return me;
+  };
+  const first = client();
+  return { rt, lines, port, get: first.get, post: first.post, client };
 }
 const TOOLS = [{ name: 'tickets_read', description: 'd' }, { name: 'files_read', description: 'd' }];
 const GOOD = { 'tools/list': () => ({ status: 200, body: { result: { tools: TOOLS } } }), 'tools/call': () => ({ status: 200, body: { error: { code: -32001, message: 'policy denied: no grant for this tool' } } }) };
@@ -764,4 +778,130 @@ test('the decision log is silent unless someone hands it a writer: tests stay qu
     assert.equal(written.length, 1, 'stdoutLine is the stdout writer');
   } finally { process.stdout.write = real; }
   assert.match(fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8'), /createRuntime\(\{ log: stdoutLine \}\)/, 'the boot path hands the runtime the stdout writer');
+});
+
+// ---- arming is per client ---------------------------------------------------------------------------------------------------------------
+
+const CALLS = ['initialize', 'notifications/initialized', 'tools/list', 'initialize', 'notifications/initialized', 'tools/call'];
+
+test('arming Real arms only the client that armed it: a second visitor without the token is refused and the gateway never hears from it', async (t) => {
+  const door = await fakeDoor(t, GOOD);
+  const { client } = await boot(t, { env: doorEnv(door.port) });
+  const a = client(); const b = client();
+  assert.equal((await a.post('/api/mode', { source: 'real' })).status, 200);
+  assert.equal((await a.get('/api/info')).json.source, 'real');
+  // B has not armed: it is in Mock and the check is refused with the same words as for a gateway that is configured but not armed.
+  assert.equal((await b.get('/api/info')).json.source, 'mock');
+  const refused = await b.post('/api/gateway-check');
+  assert.equal(refused.status, 409);
+  assert.equal(refused.json.error, 'real_not_available');
+  assert.equal(refused.json.realReason, 'A gateway is configured; choose Real in the header to arm the check.');
+  assert.deepEqual(door.seen, [], 'the unarmed client never reached the gateway');
+  assert.equal((await b.get('/api/run-observability')).json.source, 'mock');
+  assert.equal((await b.get('/api/run-observability/head')).json.source, 'mock');
+  // A is allowed, and the gateway hears exactly one check.
+  assert.equal((await a.post('/api/gateway-check')).status, 200);
+  assert.deepEqual(door.seen, CALLS);
+  // A request with a made-up token is the same as no token.
+  const forged = client(); forged.token = 'a'.repeat(64);
+  assert.equal((await forged.post('/api/gateway-check')).status, 409);
+  const odd = client(); odd.token = 'not a token';
+  assert.equal((await odd.post('/api/gateway-check')).status, 409);
+  assert.equal(door.seen.length, CALLS.length, 'still one check: refused calls never reach the gateway');
+});
+
+test('arming persists for the client that armed it (it is not single-use) until that client chooses Mock; B choosing Mock does not disarm A', async (t) => {
+  const door = await fakeDoor(t, GOOD);
+  const { client } = await boot(t, { env: doorEnv(door.port) });
+  const a = client(); const b = client();
+  await a.post('/api/mode', { source: 'real' });
+  assert.equal((await a.post('/api/gateway-check')).status, 200);
+  assert.equal((await a.post('/api/gateway-check')).status, 200, 'a second check on the same arming');
+  assert.equal((await b.post('/api/mode', { source: 'mock' })).status, 200);
+  assert.equal((await a.get('/api/info')).json.source, 'real');
+  const stale = a.token;
+  assert.equal((await a.post('/api/mode', { source: 'mock' })).status, 200);
+  assert.equal((await a.get('/api/info')).json.source, 'mock');
+  assert.equal((await a.post('/api/gateway-check')).status, 409);
+  const replay = client(); replay.token = stale; // the old token is gone for good
+  assert.equal((await replay.post('/api/gateway-check')).status, 409);
+  assert.equal(door.seen.length, CALLS.length * 2);
+});
+
+test('the token is never in /api/info, never in a refusal, and re-arming replaces the client\'s old token', async (t) => {
+  const door = await fakeDoor(t, GOOD);
+  const { client } = await boot(t, { env: doorEnv(door.port) });
+  const a = client(); const b = client();
+  const first = (await a.post('/api/mode', { source: 'real' })).json;
+  assert.match(first.armToken, /^[0-9a-f]{64}$/);
+  const old = first.armToken;
+  for (const who of [a, b]) {
+    const info = await who.get('/api/info');
+    assert.doesNotMatch(info.raw, new RegExp(old), 'info does not carry a token');
+    assert.equal('armToken' in info.json, false);
+  }
+  assert.doesNotMatch((await b.post('/api/gateway-check')).raw, new RegExp(old));
+  const second = (await a.post('/api/mode', { source: 'real' })).json;
+  assert.notEqual(second.armToken, old);
+  const replay = client(); replay.token = old;
+  assert.equal((await replay.get('/api/info')).json.source, 'mock', 're-arming dropped the old token');
+  assert.equal((await a.get('/api/info')).json.source, 'real');
+  // Mock never hands out a token.
+  assert.equal('armToken' in (await b.post('/api/mode', { source: 'mock' })).json, false);
+});
+
+test('Real that cannot be armed (no gateway settings) hands out no token and disarms the client', async (t) => {
+  const { client } = await boot(t, { env: { STANDALONE_ENV: '/nonexistent/agi.env', HOME: '/nonexistent' } });
+  const a = client();
+  const refused = await a.post('/api/mode', { source: 'real' });
+  assert.equal(refused.status, 409);
+  assert.equal('armToken' in refused.json, false);
+  assert.equal((await a.get('/api/info')).json.source, 'mock');
+});
+
+test('arming expires after the idle time, and use keeps it alive; the gateway stays untouched once it has expired', async (t) => {
+  const door = await fakeDoor(t, GOOD);
+  let now = 1_000_000;
+  const { client } = await boot(t, { env: doorEnv(door.port), arming: { ttlMs: 60_000, now: () => now } });
+  const a = client();
+  await a.post('/api/mode', { source: 'real' });
+  now += 50_000;
+  assert.equal((await a.get('/api/info')).json.source, 'real', 'inside the idle time');
+  now += 50_000; // 100 s after arming but only 50 s after the last use
+  assert.equal((await a.get('/api/info')).json.source, 'real', 'use renewed the arming');
+  now += 61_000;
+  assert.equal((await a.get('/api/info')).json.source, 'mock', 'expired');
+  const refused = await a.post('/api/gateway-check');
+  assert.equal(refused.status, 409);
+  assert.deepEqual(door.seen, [], 'the expired client never reached the gateway');
+  assert.equal((await a.post('/api/mode', { source: 'real' })).status, 200, 'arming again works');
+  assert.equal((await a.post('/api/gateway-check')).status, 200);
+});
+
+test('the armed table is capped: arming past the cap drops the longest-idle client back to Mock', async (t) => {
+  const door = await fakeDoor(t, GOOD);
+  const { client } = await boot(t, { env: doorEnv(door.port), arming: { max: 2 } });
+  const [a, b, c] = [client(), client(), client()];
+  for (const x of [a, b]) await x.post('/api/mode', { source: 'real' });
+  await a.get('/api/info'); // A is now the most recently used
+  await c.post('/api/mode', { source: 'real' });
+  assert.equal((await b.get('/api/info')).json.source, 'mock', 'B was idle longest');
+  assert.equal((await a.get('/api/info')).json.source, 'real');
+  assert.equal((await c.get('/api/info')).json.source, 'real');
+});
+
+test('createArmed: tokens are 64 hex characters, unique, kept only as hashes, and a malformed token is never looked up', () => {
+  let now = 0;
+  const armed = createArmed({ ttlMs: 10, max: 3, now: () => now });
+  const door = { apps: ['x'] };
+  const tokens = [armed.arm(door), armed.arm(door), armed.arm(door)];
+  assert.equal(new Set(tokens).size, 3);
+  for (const t of tokens) { assert.match(t, /^[0-9a-f]{64}$/); assert.equal(armed.door(t), door); }
+  assert.equal(armed.size, 3);
+  for (const bad of [undefined, null, '', 'x', 'A'.repeat(64), `${tokens[0]}0`, 42, {}, [tokens[0]]]) assert.equal(armed.door(bad), null, String(bad));
+  armed.disarm(tokens[0]);
+  assert.equal(armed.door(tokens[0]), null);
+  now = 11;
+  assert.equal(armed.size, 0, 'expired entries are swept');
+  assert.equal(armed.arm(door, 'garbage').length, 64, 'a bad old token is ignored');
 });
