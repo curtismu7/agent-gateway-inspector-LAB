@@ -10,7 +10,7 @@
       "healthPath": "/api/health",
       "composeFile": "agent-gateway-inspector-LAB/docker-compose.yml",
       "composeOverlays": [],
-      "notes": "Host-run: npm ci && npm run build && npm start (port 5850; npm run doctor checks it). Or: HOST_PORT=5850 docker compose up --build -d (published on 127.0.0.1 only). Mock mode only, loopback-only, zero outbound calls; the Live toggle is refused. The composeFile is relative to the folder the demo repos sit in."
+      "notes": "Host-run: npm ci && npm run build && npm start (port 5850; npm run doctor checks it). Or: HOST_PORT=5850 docker compose up --build -d (published on 127.0.0.1 only). Scenarios run on loopback only against the stub gateway; Real (header toggle) adds one gateway check when AGI_GW_* is set; the engine's Live is refused. The composeFile is relative to the folder the demo repos sit in."
     }
   ]
 }
