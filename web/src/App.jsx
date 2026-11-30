@@ -16,6 +16,7 @@ import Story from "./components/Story.jsx";
 import GatewayTrace from "./gateway-trace/GatewayTrace.jsx";
 import PrivilegeCheck from "./privilege-check/PrivilegeCheck.jsx";
 import RunObs from "./components/RunObs.jsx";
+import ModeModal from "./mode-modal/ModeModal.jsx";
 
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 const initialTheme = () => {
@@ -33,28 +34,26 @@ const noteTraces = (prev, calls) => {
   return next;
 };
 
-const LIVE_REFUSED = "Live is refused: this app has no live gateway to talk to, because the Ping release it simulates is not on our tenant. It stays in mock.";
+const NO_REASON = "Real is not available right now and the server gave no reason. Mock keeps working.";
+const ENGINE_LIVE_REFUSED = " GATEWAY_INSPECTOR_MODE=live is set and is refused: scenarios always run on the in-process stub. Real (header) adds only the gateway check.";
+// The trace panel only ever shows scenario runs, and those go through the stub in Mock and in Real. Only the gateway-check card calls a real gateway.
+const TRACE_BASIS = "Simulated: the lab's in-process stub gateway runs the checks in this order, so these decisions are what it computed. Scenario runs always go through the stub, in Mock and in Real; only the Privilege gateway card above calls a real gateway.";
 
-// Shown on every tab, presenter mode included. The feature this app simulates is a Ping release claim; nothing here checks it against a real tenant.
-// It always names the mode the page is in, the same word the header shows.
-function ReleaseBanner({ mode }) {
-  return (
-    <section className="banner" role="region" aria-label="Release claim notice" data-testid="release-banner" data-state={mode === "live" ? "live" : "mock"}>
-      <strong className="banner__mode">{mode === "live" ? "Live mode." : "Mock mode."}</strong>{" "}
-      <strong>Ping release claim (2026-11-02), UNVERIFIED on our tenant.</strong>{" "}
-      Four layered scope checks, a third outcome that holds for a human, and approvals that work once and are bound to the exact call are what the release is claimed to do. This app simulates them with a stub gateway and stub tool servers on loopback; nothing real is called. Live is refused: there is no live gateway, so there is no live path until the release is on our tenant.
-    </section>
-  );
-}
+// The Real-or-mock modal replaced the long release-claim banner. It shows nothing until /api/info answers (and nothing if it fails): the mode is not known. Its line keeps what the banner said that a viewer must not miss: everything is simulated,
+// the Ping release claim this app simulates is UNVERIFIED on our tenant, and Real is only a gateway check. The "Four scope checks" heading still carries the UNVERIFIED tag on every call.
+const MODE_LINES = {
+  mock: "Everything on this page is simulated: a stub gateway and stub tool servers on loopback, nothing real is called. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant. Real (header) adds only a gateway check, and only when the settings file sets a gateway (AGI_GW_*).",
+  real: "The Privilege gateway check calls your real gateway door with an agent key; every scenario run still goes through the stub gateway and stub tool servers. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
+};
 
 // "What Privilege did" under the Run result: one exchange per call of the run that has an answer. Calls still waiting for a human are named, not drawn.
-function TracePanel({ traces, source }) {
+function TracePanel({ traces }) {
   const entries = [...traces.entries()];
   const exchanges = entries.filter(([, v]) => v.trace).map(([id, v], i) => ({ step: i + 1, title: `${id}: tools/call ${v.tool}`, status: v.trace.response?.status ?? null, trace: v.trace }));
   const waiting = entries.filter(([, v]) => !v.trace).map(([id]) => id);
   return (
     <div className="trace-panel card" data-testid="trace-panel">
-      <GatewayTrace exchanges={exchanges} source={source === "real" ? "real" : "mock"} />
+      <GatewayTrace exchanges={exchanges} source="mock" basisNote={TRACE_BASIS} />
       {waiting.length > 0 && <p className="muted small" data-testid="trace-waiting">{waiting.join(", ")} {waiting.length === 1 ? "is" : "are"} waiting for you or still being forwarded: the exchange appears here once there is an answer.</p>}
     </div>
   );
@@ -73,9 +72,9 @@ export default function App() {
     return steps.length ? steps : [{ id: "s1", title: "Talk track", say: talkMd.slice(0, 600) }];
   })();
   const [fontStep, setFontStep] = useState(initialFont);
-  const [mode, setMode] = useState("mock"); // mock until the server says live can be selected; it never does
   const [info, setInfo] = useState(null);
   const [liveNote, setLiveNote] = useState("");
+  const [infoNote, setInfoNote] = useState(""); // set while the last read of /api/info failed; the poll keeps trying
   const [presenter, setPresenter] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const [view, setView] = useState("inspector");
@@ -100,6 +99,7 @@ export default function App() {
   const detailHeading = useRef(null);
   const sel = useRef(null);
   const healthRef = useRef(null);
+  const infoSeq = useRef(0);
   sel.current = selectedId;
   healthRef.current = health;
 
@@ -131,14 +131,28 @@ export default function App() {
     } catch (e) { setPollError(`Could not reach the gateway API: ${e.message}`); return null; }
   }, []);
 
+  // The server's armed source is process-global and can change under this page (another tab, a restart), so /api/info is read at mount, after
+  // the page's own POST and on every poll. Only the newest read counts. A failed read keeps the last answer, says so, and is retried by the poll.
+  const loadInfo = useCallback(async () => {
+    const mine = ++infoSeq.current;
+    try {
+      const i = await getInfo();
+      if (mine === infoSeq.current) { setInfo(i); setInfoNote(""); }
+      return true;
+    } catch (e) {
+      if (mine === infoSeq.current) setInfoNote(`Could not read the mode from the server (${e.message}). The page shows the last answer it had and tries again every 2 seconds.`);
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
     getHealth().then(setHealth, () => setHealth({ unreachable: true }));
-    getInfo().then((i) => { setInfo(i); if (i.requested === "live") setLiveNote(LIVE_REFUSED); }, () => setInfo(null));
+    loadInfo();
     getScenarios().then((d) => { setScenarios(d.scenarios); setScenarioId(d.scenarios[0]?.id || ""); }, (e) => setError(`Could not load the scenarios: ${e.message}`));
     refresh();
-    const t = setInterval(refresh, POLL_MS);
+    const t = setInterval(() => { refresh(); loadInfo(); }, POLL_MS);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, loadInfo]);
 
   const select = (id, el) => {
     setSelectedId(id); setDetailError(""); setDetail(null);
@@ -223,22 +237,24 @@ export default function App() {
   };
 
   // Rule 19: switching is a server call (POST /api/mode), then the data reloads so every view reflects the mode the
-  // server answered with. This lab is mock only: Real is disabled with the server's reason and the page stays mock.
+  // server answered with. Real arms only the gateway check, and only when a gateway is configured; otherwise it is disabled with the
+  // server's reason and the page stays in Mock. Scenario runs go through the stub in both.
   const [modeBusy, setModeBusy] = useState(false);
   const source = info?.source ?? "mock";
   const realAvailable = info ? info.realAvailable !== false : false;
-  const realReason = info?.realReason || LIVE_REFUSED;
+  const realReason = info?.realReason || NO_REASON;
   const selectMode = async (m) => {
     if (modeBusy) return;
-    if (m === "live" && !realAvailable) { setLiveNote(realReason); return; }
+    if (m === "real" && !realAvailable) { setLiveNote(realReason); return; }
     setModeBusy(true);
     try {
-      await postMode(m === "live" ? "real" : "mock");
+      await postMode(m === "real" ? "real" : "mock");
       setLiveNote("");
+      await loadInfo(); // a failed read is shown in infoNote, never swallowed; the poll retries it
       await refresh();
     } catch (e) { setLiveNote(e.message || realReason); } finally { setModeBusy(false); }
   };
-  // P enters presenter mode and Esc leaves it, unless the key is for a form control. The banner and the mode stay.
+  // P enters presenter mode and Esc leaves it, unless the key is for a form control. The mode stays.
   useEffect(() => {
     const on = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName || "")) return;
@@ -256,7 +272,7 @@ export default function App() {
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
       <header className="top">
         <h1>Agent Gateway Inspector LAB</h1>
-        <span className="chip" data-testid="mode-badge">Mode: {mode === "live" ? "Live" : "Mock"}<span className="sr-only">: a stub gateway and stub tool servers on loopback, nothing real</span></span>
+        <span className="chip" data-testid="mode-badge">Mode: {source === "real" ? "Real" : "Mock"}<span className="sr-only">{source === "real" ? ": the gateway check calls a real gateway; scenario runs still go through the stub" : ": a stub gateway and stub tool servers on loopback, nothing real"}</span></span>
         <nav className="top__nav" aria-label="Views">
           <button type="button" className="tab" aria-pressed={view === "inspector"} onClick={() => setView("inspector")}>Inspector</button>
           <button type="button" className="tab" aria-pressed={view === "diagram"} onClick={() => setView("diagram")}>Diagram</button>
@@ -277,13 +293,13 @@ export default function App() {
           </TopMenu>
         </div>
       </header>
-      <ReleaseBanner mode={mode} />
-      {liveNote && <p className="alert mode-note" role="status" data-testid="live-note">{liveNote}{info?.requested === "live" ? " GATEWAY_INSPECTOR_MODE=live is set and is refused too." : ""}</p>}
+      {(liveNote || info?.requested === "live") && <p className="alert mode-note" role="status" data-testid="live-note">{liveNote}{info?.requested === "live" ? ENGINE_LIVE_REFUSED : ""}</p>}
+      {infoNote && <p className="alert mode-note" role="status" data-testid="info-note">{infoNote}</p>}
       {health?.unreachable && <div className="banner" data-state="bad" role="alert">Cannot reach the gateway API. Is the server running?</div>}
       {health && !health.unreachable && health.state !== "ready" && <div className="banner" data-state="warn" role="alert">Server health is {health.state}. Run <code>npm run doctor</code>.</div>}
       <main id="main" tabIndex={-1} className="page">
 
-        <PrivilegeCheck />
+        <PrivilegeCheck key={source} /> {/* the vendored card checks once on mount: a new key re-runs it when the armed source changes, so it never shows the old mode's answer */}
         <section className="card picker" aria-label="Run a scenario">
           <h2 className="picker__title"><span className="step-num" data-n="1" aria-hidden="true"></span>Run a scenario</h2>
           <label htmlFor="scenario-select">Scenario</label>
@@ -302,7 +318,7 @@ export default function App() {
         <div role="status" aria-live="polite" className="scan-status" data-testid="run-status">{message}</div>
         {error && <p className="alert" role="alert">{error}</p>}
         {pollError && <p className="alert" role="alert">{pollError}</p>}
-        <TracePanel traces={traces} source={source} />
+        <TracePanel traces={traces} />
         <div className="card" data-testid="run-obs"><RunObs runId={obs.runId} attempt={obs.attempt} /></div>
 
         {view === "inspector" ? (
@@ -325,6 +341,7 @@ export default function App() {
         )}
         {view !== "diagram" && <Story active={-1} />}
       </main>
+      <ModeModal mode={info ? (source === "real" ? "real" : "mock") : null} lines={MODE_LINES} storageKey="agi-mode" />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/agent-gateway-inspector-LAB#readme" />
       <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={talkSteps} />
 

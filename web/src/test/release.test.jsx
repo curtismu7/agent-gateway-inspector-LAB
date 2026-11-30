@@ -1,4 +1,4 @@
-// Ping release claim (2026-11-02), UNVERIFIED on our tenant: the banner on every tab, the four scope checks, the hold panel,
+// Ping release claim (2026-11-02), UNVERIFIED on our tenant: the modal that carries the notice, the four scope checks, the hold panel,
 // the exact-call approval and the retry, as the UI shows them. The server behaviour itself is tested in server/test.
 import React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -16,7 +16,10 @@ function fakeApi(opts = {}) {
     const method = init.method || "GET";
     state.requests.push({ url, method, init });
     if (url === "/api/health") return json({ schema: "demo-health/1", state: "ready" });
-    if (url === "/api/info") return json({ mode: "mock", requested: "mock", modes: ["mock", "live"], live: { available: false, failed: ["live-gateway"], needs: ["x"] } });
+    if (url === "/api/info" && state.infoFail > 0 && init.headers?.Accept) { state.infoFail -= 1; // only the page's own reads (api.js), not the vendored gateway card's
+      return json({ error: "server_error" }, 500); }
+    if (url === "/api/info") return json({ mode: "mock", ...(state.source || state.armed ? { source: state.source || state.armed } : {}), requested: "mock", modes: ["mock", "live"], live: { available: false, failed: ["live-gateway"], needs: ["x"] }, ...(state.realConfigured ? { realAvailable: true, realReason: null } : {}) });
+    if (url === "/api/mode" && method === "POST") { state.armed = JSON.parse(init.body).source; return json({ source: state.armed, realAvailable: true }); }
     if (url === "/api/scenarios") return json({ scenarios: [{ id: "hold-unattended", title: "Unattended hold, approved, retried once", description: "d", agent: "finance-agent", steps: 2 }] });
     if (url.startsWith("/api/calls?")) return json({ calls: state.calls, cursor: 1, epoch: 1 });
     if (url === "/api/audit?limit=500") return json({ entries: [], size: 0, headSeq: 0 });
@@ -39,39 +42,145 @@ function fakeApi(opts = {}) {
   });
   return state;
 }
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
-const BANNER = /Ping release claim \(2026-11-02\), UNVERIFIED on our tenant\./;
+const CLAIM = /Ping release claim \(2026-11-02\) it simulates is UNVERIFIED on our tenant/;
 
-test("the release claim banner is on the Inspector tab and the Diagram tab, says the mode and that there is no live path, and is there once", async () => {
+test("the page opens on a MOCK modal that carries the release claim notice, says what Real adds, and the old banner is gone", async () => {
   fakeApi();
   render(<App />);
   await screen.findByRole("option", { name: /Unattended hold/ });
-  const banner = screen.getByTestId("release-banner");
-  expect(screen.getByRole("region", { name: "Release claim notice" })).toBe(banner);
-  expect(banner).toHaveTextContent(BANNER);
-  expect(banner).toHaveTextContent(/Live is refused: there is no live gateway, so there is no live path until the release is on our tenant/);
+  const modal = screen.getByTestId("mode-modal");
+  expect(modal).toHaveAttribute("data-mode", "mock");
+  expect(modal).toHaveTextContent(/MOCK/);
+  expect(modal).toHaveTextContent(CLAIM);
+  expect(modal).toHaveTextContent(/Everything on this page is simulated: a stub gateway and stub tool servers on loopback, nothing real is called/);
+  expect(modal).toHaveTextContent(/Real \(header\) adds only a gateway check, and only when the settings file sets a gateway \(AGI_GW_\*\)/);
+  expect(modal).not.toHaveTextContent(/Live is refused/);
+  expect(screen.queryByTestId("release-banner")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Release claim notice" })).toBeNull();
+  expect(document.querySelector(".banner")).toBeNull();
+  expect(screen.getAllByTestId("mode-modal")).toHaveLength(1);
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  expect(screen.queryByTestId("mode-modal")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Diagram" }));
-  expect(screen.getByRole("region", { name: "Release claim notice" })).toHaveTextContent(BANNER);
-  expect(screen.getAllByTestId("release-banner")).toHaveLength(1);
-  await userEvent.click(screen.getByRole("button", { name: "Inspector" }));
-  expect(screen.getByTestId("release-banner")).toBeInTheDocument();
+  expect(screen.queryByTestId("mode-modal")).toBeNull();
+  expect(screen.queryByTestId("release-banner")).toBeNull();
 });
 
-test("the banner stays when the API is unreachable, and in presenter mode", async () => {
+test("when /api/info reports source real the modal says REAL, that only the gateway check is real and the scenario runs stay on the stub, and keeps the UNVERIFIED notice", async () => {
+  fakeApi({ source: "real" });
+  render(<App />);
+  await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/REAL/);
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/The Privilege gateway check calls your real gateway door with an agent key; every scenario run still goes through the stub gateway and stub tool servers/);
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(CLAIM);
+});
+
+test("choosing Real posts the mode and the modal re-reads /api/info: it says REAL (the server's answer, no source injected), and back to Mock says MOCK", async () => {
+  const api = fakeApi({ realConfigured: true });
+  render(<App />);
+  await screen.findByRole("option", { name: /Unattended hold/ });
+  expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Real \(header\) adds only a gateway check/);
+  expect(screen.getByTestId("mode-modal")).not.toHaveTextContent(/Live is refused/);
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
+  expect(api.requests.some((r) => r.url === "/api/mode" && r.method === "POST" && JSON.parse(r.init.body).source === "real")).toBe(true);
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/The Privilege gateway check calls your real gateway door/);
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  await userEvent.selectOptions(screen.getByTestId("mode-select"), "mock");
+  await waitFor(() => expect(api.armed).toBe("mock"));
+  await waitFor(() => expect(screen.queryByTestId("mode-modal")).toBeNull()); // MOCK was already acknowledged this session
+  expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+});
+
+test("the header chip follows the server's source: Mock says Mock, Real says Real and that scenarios still run on the stub", async () => {
+  const api = fakeApi({ realConfigured: true });
+  render(<App />);
+  await screen.findByRole("option", { name: /Unattended hold/ });
+  expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real"));
+  expect(screen.getByTestId("mode-badge")).toHaveTextContent(/scenario runs still go through the stub/);
+  expect(screen.getByTestId("mode-badge")).not.toHaveTextContent("Mode: Mock");
+  expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"); // the chip and the modal agree
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  await userEvent.selectOptions(screen.getByTestId("mode-select"), "mock");
+  await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock"));
+  expect(api.armed).toBe("mock");
+});
+
+test("the gateway card re-runs when the armed source changes, so it never keeps the other mode's answer", async () => {
+  const api = fakeApi({ realConfigured: true });
+  render(<App />);
+  await screen.findByRole("option", { name: /Unattended hold/ });
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  const checks = () => api.requests.filter((r) => r.url === "/api/gateway-check" && r.method === "POST").length;
+  await waitFor(() => expect(checks()).toBe(1)); // once on mount
+  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await waitFor(() => expect(checks()).toBe(2)); // again once Real is armed
+  await new Promise((r) => setTimeout(r, 2500)); // and not on every poll
+  expect(checks()).toBe(2);
+}, 20000);
+
+test("a stale tab catches up: the poll re-reads /api/info, so Real armed from another tab shows (modal, chip, toggle) and a server restart that forgets it shows Mock again", async () => {
+  const api = fakeApi({ realConfigured: true });
+  render(<App />);
+  await screen.findByRole("option", { name: /Unattended hold/ });
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
+  api.source = "real"; // armed by someone else
+  await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real"), { timeout: 6000 });
+  expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real");
+  expect(screen.getByTestId("mode-select")).toHaveValue("real");
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  api.source = undefined; // the server restarted: realDoor is null again
+  await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock"), { timeout: 6000 });
+  expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+}, 20000);
+
+test("a /api/info read that fails at mount is retried: no modal until the mode is known, then the right one, with the failure shown meanwhile", async () => {
+  fakeApi({ source: "real", realConfigured: true, infoFail: 1 });
+  render(<App />);
+  expect(await screen.findByTestId("info-note")).toHaveTextContent(/Could not read the mode from the server/);
+  expect(screen.queryByTestId("mode-modal")).toBeNull();
+  await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"), { timeout: 6000 });
+  await waitFor(() => expect(screen.queryByTestId("info-note")).toBeNull());
+  expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real");
+}, 20000);
+
+test("a /api/info read that fails right after a successful POST is not swallowed: the page says so, and the next poll puts it right", async () => {
+  const api = fakeApi({ realConfigured: true });
+  render(<App />);
+  await screen.findByRole("option", { name: /Unattended hold/ });
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  api.infoFail = 1; // the POST will succeed, the re-read of /api/info will not
+  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  expect(await screen.findByTestId("info-note")).toHaveTextContent(/Could not read the mode from the server.*tries again every 2 seconds/);
+  expect(api.armed).toBe("real");
+  await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real"), { timeout: 6000 });
+  await waitFor(() => expect(screen.queryByTestId("info-note")).toBeNull());
+  expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real");
+}, 20000);
+
+test("with the API unreachable no modal opens (the mode is not known) and the unreachable alert stays; presenter mode does not bring the banner back", async () => {
   globalThis.fetch = vi.fn(() => Promise.reject(new Error("down")));
   const first = render(<App />);
   expect(await screen.findAllByRole("alert")).not.toHaveLength(0);
-  expect(screen.getByTestId("release-banner")).toHaveTextContent(BANNER);
-  expect(screen.getByTestId("release-banner")).toHaveTextContent(/^Mock mode\./);
+  expect(screen.queryByTestId("mode-modal")).toBeNull();
+  expect(screen.queryByTestId("release-banner")).toBeNull();
   first.unmount();
+  sessionStorage.setItem("agi-mode-seen-mock", "1"); // the modal owns the keyboard while open; this part is about presenter keys
   fakeApi();
   render(<App />);
   await screen.findByRole("option", { name: /Unattended hold/ });
   await userEvent.keyboard("p");
-  expect(screen.getByTestId("release-banner")).toHaveTextContent(BANNER);
+  expect(screen.queryByTestId("release-banner")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Diagram" }));
-  expect(screen.getByTestId("release-banner")).toBeInTheDocument();
+  expect(screen.queryByTestId("release-banner")).toBeNull();
 });
 
 test("the four scope checks show in order, each with a word and a glyph; the first refusal is marked and the rest are not reached", () => {

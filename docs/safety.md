@@ -4,7 +4,7 @@ This app simulates a gateway deciding on agent tool calls. It is built so that r
 
 | Rule | Enforced by |
 | --- | --- |
-| Everything is in-process or on loopback: the gateway is a stub, the agents are scripts, the tool servers are three stubs on `127.0.0.1:5851-5853`. The page has a Mock/Live toggle, but Live is refused (`GET /api/info`): there is no live gateway and no tenant. | `server/test/safety.test.js`: "default mode: every scenario, a human approval, an audit verify and a reset make zero non-loopback connections" (every non-loopback socket, DNS lookup and `fetch` is replaced by one that records and throws, for the whole run), "the guard itself works". |
+| Everything is in-process or on loopback: the gateway is a stub, the agents are scripts, the tool servers are three stubs on `127.0.0.1:5851-5853`. The page has a Mock/Real toggle: Real only arms the gateway check when `AGI_GW_*` is set, and the engine's Live (`GATEWAY_INSPECTOR_MODE=live`) is refused (`GET /api/info`). Without Real, there is no gateway and no tenant. | `server/test/safety.test.js`: "default mode: every scenario, a human approval, an audit verify and a reset make zero non-loopback connections" (every non-loopback socket, DNS lookup and `fetch` is replaced by one that records and throws, for the whole run), "the guard itself works". |
 | The gateway forwards only to `127.0.0.1` on a running stub port inside 5850-5899. The server's own port, a foreign port, another host and an empty allow-set are all refused before a socket opens. No request field carries a URL or host. | `safety.test.js`: "upstream target guard"; `guards.test.js`: "no route accepts a URL or host to forward to", "no body field can carry a credential or a target". |
 | Source scan: no child process, `eval`, `fetch` or non-HTTP network module anywhere in `server/src`; only `upstreams.js` (and the server in `app.js`) touch HTTP; only `GATEWAY_INSPECTOR_*` environment settings are read. | `safety.test.js`: "source scan". |
 | A denied, blocked or still-paused call never reaches an upstream. | `scenarios.test.js`: "benign reaches the upstream; denied and expired calls never do"; `safety.test.js`: "a denied or paused call opens no upstream connection at all". |
@@ -43,7 +43,7 @@ This app simulates a gateway deciding on agent tool calls. It is built so that r
 | Zero outbound: every scenario, the hold flow, the retry route, a replay and a reset make no non-loopback socket, DNS lookup or fetch (the guard replaces all three and records attempts). | `holdapi.test.js`: "zero outbound"; `safety.test.js`: the all-scenarios test. |
 | Reset forgets holds, references, retries and codes; the old reference is refused afterwards. | `hold.test.js`: "reset forgets every hold"; `holdapi.test.js`: "Reset restores the new state". |
 | Every editable policy field (each token, application, end user, agent, tool scope and rule field) is mutated one at a time and each mutant changes some answer. The one pair of equivalent mutants (the redundant upper bound of `allow-small-transfer`) is listed and shown to be equivalent by construction. | `server/test/policymutation.test.js`. |
-| The banner, the scope strip, the hold panel, the retry and the swagger-name tags are on screen. | `web/src/test/release.test.jsx`; `scripts/e2e.mjs`. |
+| The Mock modal, the scope strip, the hold panel, the retry and the swagger-name tags are on screen. | `web/src/test/release.test.jsx`; `scripts/e2e.mjs`. |
 
 ## Red checks
 

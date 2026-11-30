@@ -19,14 +19,14 @@ const allowTrace = () => mockTrace({
   record: 'Audit entry "decision" for call-0001: allow, rule_allow.',
 });
 
-function fakeApi({ withTrace = true } = {}) {
+function fakeApi({ withTrace = true, source = "mock" } = {}) {
   const state = { calls: [], requests: [] };
   const json = (body, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
   globalThis.fetch = vi.fn((url, init = {}) => {
     const method = init.method || "GET";
     state.requests.push({ url, method });
     if (url === "/api/health") return json({ schema: "demo-health/1", state: "ready" });
-    if (url === "/api/info") return json({ mode: "mock", source: "mock", requested: "mock", modes: ["mock", "live"], live: { available: false }, realAvailable: false, realReason: "x" });
+    if (url === "/api/info") return json({ mode: "mock", source, requested: "mock", modes: ["mock", "live"], live: { available: false }, realAvailable: false, realReason: "x" });
     if (url === "/api/scenarios") return json({ scenarios: [{ id: "benign", title: "Benign call", description: "d1", agent: "support-bot", steps: 1 }, { id: "paused-approved", title: "Paused, then approved", description: "d2", agent: "finance-agent", steps: 1 }] });
     if (url.startsWith("/api/calls?")) return json({ calls: state.calls, cursor: 1, epoch: 1 });
     if (url === "/api/audit?limit=500") return json({ entries: [entry(1)], size: 1, headSeq: 1 });
@@ -49,6 +49,20 @@ function fakeApi({ withTrace = true } = {}) {
   });
   return state;
 }
+
+test("with Real armed the scenario trace is still the stub's: it never says Real gateway, and says only the gateway card is real", async () => {
+  fakeApi({ source: "real" });
+  render(<App />);
+  await screen.findByRole("option", { name: "Benign call" });
+  await userEvent.click(screen.getByRole("button", { name: "Run" }));
+  await screen.findByTestId("gateway-trace-basis");
+  const basis = screen.getByTestId("gateway-trace-basis");
+  await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real")); // Real is armed on this page
+  expect(basis).toHaveTextContent(/Simulated: the lab's in-process stub gateway/);
+  expect(basis).toHaveTextContent(/Scenario runs always go through the stub, in Mock and in Real; only the Privilege gateway card above calls a real gateway/);
+  expect(basis).not.toHaveTextContent(/Real gateway|requests and responses are exact/);
+  expect(screen.getByTestId("trace-panel")).not.toHaveTextContent(/The gateway's own record/);
+});
 
 beforeEach(() => setJsonView("raw"));
 afterEach(() => { vi.restoreAllMocks(); });

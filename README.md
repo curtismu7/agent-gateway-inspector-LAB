@@ -6,13 +6,13 @@ Tier: Tester
 Repo: https://github.com/curtismu7/agent-gateway-inspector-LAB
 Catalog: D54
 
-> **Ping release claim (2026-11-02), UNVERIFIED on our tenant.** The four layered scope checks, the third outcome that holds for a human (attended or unattended), and approvals that work once and are bound to the exact call are what Ping's release is claimed to do (deck slide 52). This app simulates them. The header has a Mock/Live toggle and shows the mode, but **Live is refused**: there is no live gateway to talk to, and the feature has no live path until the release is on our tenant. The banner on every tab, presenter mode included, names the mode and carries this notice. See "The release claim" below for what is a console swagger name and what is lab-invented.
+> **Ping release claim (2026-11-02), UNVERIFIED on our tenant.** The four layered scope checks, the third outcome that holds for a human (attended or unattended), and approvals that work once and are bound to the exact call are what Ping's release is claimed to do (deck slide 52). This app simulates them. The header has a Mock/Real toggle and shows the mode. **Real is only a gateway check** (one `tools/list` and one refused probe through a PingOne Privilege Agentic App, when `AGI_GW_*` is set; see "Real mode" below), and the feature itself has no live path until the release is on our tenant. The page opens on a modal (MOCK, or REAL once you have chosen Real) that names the mode and carries this notice, and the "Four scope checks" heading on every call, presenter mode included, repeats the tag. See "The release claim" below for what is a console swagger name and what is lab-invented.
 
 ## What is simulated
 
-**Mock mode (the only mode that runs).** Everything. Scripted agents call tools, a stub gateway decides allow, deny or hold, and allowed calls reach three stub tool servers on `127.0.0.1:5851-5853` inside the same process. The four scope layers, the hold outcome, the tokens, applications and end users, the approval codes and the audit key are all simulated and held in memory. There is no real gateway, no tenant, no credential, and no network beyond `127.0.0.1`. The banner in the app says the same.
+**Mock mode (the default).** Everything. Scripted agents call tools, a stub gateway decides allow, deny or hold, and allowed calls reach three stub tool servers on `127.0.0.1:5851-5853` inside the same process. The four scope layers, the hold outcome, the tokens, applications and end users, the approval codes and the audit key are all simulated and held in memory. There is no real gateway, no tenant, no credential, and no network beyond `127.0.0.1`. The modal the app opens on says the same.
 
-**Live mode (refused).** The toggle is there on every page, as the standard asks, and pressing Live shows why it is refused and leaves the page in Mock. Live would be a real gateway run by the owner, and this app has no client for one: the Ping release it simulates is not on our tenant. `GET /api/info` lists which guards fail. Setting `GATEWAY_INSPECTOR_MODE=live` is refused in the same way (the doctor says so and the page opens in Mock). This is a gap against "every page has a real and a mock version", and it is deliberate; see "Known gaps and not done".
+**Real mode (a gateway check only).** The toggle is there on every page, as the standard asks. Real needs `AGI_GW_URL`, `AGI_GW_APPS` and an `AGI_GW_KEY_<NAME>` in the shared settings file; without them pressing Real shows why it cannot and leaves the page in Mock. With them, Real arms the Privilege gateway check (`POST /api/gateway-check`), and `GET /api/info` reports `source: "real"`; scenario runs still go through the stub in every mode. The Ping release's four scope checks and hold have no live path until the release is on our tenant, and setting `GATEWAY_INSPECTOR_MODE=live` is refused (the doctor says so and the page opens in Mock). See "Real mode" below and "Known gaps and not done".
 
 Product source: the AI-DEMO2 Agent Gateway Inspector page. Only its ideas (allow / deny / pause, decision buffer, audit trail) were taken; the code here is new and shares nothing with it.
 
@@ -62,7 +62,7 @@ All standalone apps read one settings file, `~/Development/.env` (mode 600). `ST
 
 | Key | Required | What it does |
 | --- | --- | --- |
-| `GATEWAY_INSPECTOR_MODE` | optional | The mode the page opens in: `mock` (the default) or `live`. `live` is refused (see "Mock and live modes"), so the page opens in Mock either way. Anything else stops the server with an error. |
+| `GATEWAY_INSPECTOR_MODE` | optional | The mode the page opens in: `mock` (the default) or `live`. `live` is refused (see "Mock and live modes"), so scenarios run on the stub either way. Anything else stops the server with an error. |
 
 The server port is not in the file: apps keep their port defaults in code. `PORT` and `GATEWAY_INSPECTOR_BIND` are environment variables (see the next section and the Docker section). This app needs no credential of any kind and lists no admin or worker key.
 
@@ -84,11 +84,13 @@ Other ports this app uses, all inside 5850-5899: the stub tool servers on 5851-5
 
 ## Mock and live modes
 
-- The header has a **Mock / Live** toggle on every page (the Inspector and the Diagram tab). It shows the mode as `Mode: Mock`, and the banner under it says the same ("Mock mode.").
+- The header has a **Mock / Real** toggle on every page (the Inspector and the Diagram tab). It shows the mode as `Mode: Mock` or `Mode: Real` (the server's armed source, re-read every 2 seconds), and the page opens on a modal that says the same (MOCK or REAL).
 - **Mock** is the in-process stub gateway and the three stub tool servers. Everything in this README runs in Mock.
-- **Live** is refused. `GET /api/info` answers `{"mode":"mock","live":{"available":false,"failed":[...]}}`. Live passes only when every guard passes: the owner opted in with `GATEWAY_INSPECTOR_MODE=live`, the server is bound to loopback or `GATEWAY_INSPECTOR_BIND` is set (any value of it passes this guard, so it is a weak check and says nothing about the address), and there is a live gateway to talk to. The last guard cannot pass because there is none. Pressing Live changes nothing and sends no request; it shows the reason and leaves Mock selected. Pressing Mock clears the message.
+- **Real** arms only the Privilege gateway check, and only when a gateway is configured (see "Real mode" below). Scenario runs, the four scope layers and the hold go through the stub in every mode, so the trace under the Run result is the stub's in Real too. Pressing Real without a gateway changes nothing and sends no request; it shows the server's reason. Pressing Mock disarms it.
+- **Real is process-global, not per visitor.** The armed state lives in the server process: after anyone arms Real, every page load (the Privilege gateway card posts `/api/gateway-check` on mount) fires a real `tools/list` and a refusal probe with the agent key, for every visitor, until Mock is chosen or the server restarts. Open pages notice the change within 2 seconds.
+- **The engine's Live is refused.** `GET /api/info` answers `{"mode":"mock","live":{"available":false,"failed":[...]}}`. Live passes only when every guard passes: the owner opted in with `GATEWAY_INSPECTOR_MODE=live`, the server is bound to loopback or `GATEWAY_INSPECTOR_BIND` is set (any value of it passes this guard, so it is a weak check and says nothing about the address), and there is a live gateway to talk to. The last guard cannot pass because there is none.
 - **What Privilege did** (under the Run result): for each call of the run, the request the simulated agent sent to the stub gateway, the answer it got and the decisions in between, in the order `policy.js` evaluates them (agent, tool, arguments, token, the four scope layers, rate limit, rules, then the approval and the tool server). It is the family's shared trace panel, vendored and pinned in `web/src/gateway-trace/`. There is no HTTP call here, so the request and answer are a lab-shaped rendering of the in-process call (host `agent-gateway.invalid`); the decisions are labelled as computed by the stub, and a call still waiting for you appears once you answer it.
-- **Presenter mode** (press `P`, or the Presenter button; `Esc` leaves). It enlarges the text and removes the toggle, Reset and theme buttons. The mode chip and the banner stay.
+- **Presenter mode** (press `P`, or the Presenter button; `Esc` leaves). It enlarges the text and removes the toggle, Reset and theme buttons. The mode chip stays.
 - **Reset** (header button) clears the calls and starts a new audit epoch, and puts the diagram boxes back where they started.
 - Dark and light themes: the Dark/Light button sets `data-theme`; the shared stylesheet does the rest.
 
@@ -125,7 +127,7 @@ On Node 26, with the counts from the last run in this repo: 241 server tests (no
 - **The port is taken, or "refusing to start: port-range".** See "Ports, and what to do if the port is taken". `PORT` must be inside 5850-5899.
 - **The stub ports 5851-5853 are in use.** An old copy of this app is still running. `npm run doctor` names the ports; stop the old process.
 - **`GET /` answers a JSON 404.** The UI is not built. Run `npm run build`, then restart.
-- **Pressing Live does nothing but show a message.** That is the designed behaviour: Live is refused. The page stays in Mock.
+- **Pressing Real does nothing but show a message.** The gateway settings (`AGI_GW_URL`, `AGI_GW_APPS`, `AGI_GW_KEY_<NAME>`) are not set, so Real is not available. The page stays in Mock.
 - **The browser console shows 4xx lines after you press Approve, Deny, Replay or run a scenario that is refused on purpose.** The deliberate refusals are real HTTP 4xx answers, and the browser logs them. They are not errors.
 
 ## Ownership
@@ -136,7 +138,7 @@ On Node 26, with the counts from the last run in this repo: 241 server tests (no
 
 ## Known gaps and not done
 
-- **Live is refused, so "every page has a real and a mock version" is not met.** There is a Mock/Live toggle and a visible mode, but no live gateway. Rule 1 allows Live to be optional and owner-run; the standard's "real and mock on every page" is the gap. Reinstating a live path needs the Ping release on a tenant and an owner decision.
+- **Real is only the gateway check, so "every page has a real and a mock version" is only partly met.** There is a Mock/Real toggle and a visible mode, but the scenarios, the four scope layers and the hold always run on the stub. A live path for those needs the Ping release on a tenant and an owner decision.
 - **The SE k8s mock build is deferred (owner, 2026-10-31).** The manifests, the deploy script, the hosted mode and the per-visitor workspaces of the old repo were removed here. Docker is the only packaged form.
 - **No per-workspace isolation.** There is one in-memory workspace; the `X-Workspace-Id` header of the old hosted build is gone. Tester tier does not require it.
 - **Not run again in this repo:** the 31 source-level mutants in `scripts/mutants.mjs` (see Verification).

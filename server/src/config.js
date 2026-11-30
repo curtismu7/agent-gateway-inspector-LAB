@@ -1,7 +1,7 @@
 // Mode configuration. GATEWAY_INSPECTOR_MODE is the DEFAULT mode the page opens in (mock or live). A bare MODE is NOT read: the
 // shared settings file is read by every standalone app, and another app's MODE must not switch this one.
 //
-// This app has a Mock/Live toggle on every page, but LIVE IS REFUSED. Mock is the in-process stub gateway and the three stub tool
+// This app has a Mock/Real toggle on every page (Real is only the gateway check, see app.js), but the engine's LIVE IS REFUSED. Mock is the in-process stub gateway and the three stub tool
 // servers on loopback. Live would be a real gateway, and there is none to talk to: the Ping release this app simulates (2026-11-02)
 // is not on our tenant and the app has no client for a real gateway. Live therefore passes only when every guard below passes,
 // and the last one cannot. Anything that is not mock or live is an error, never a silent fallback.
