@@ -54,8 +54,7 @@ test("the page opens on a MOCK modal that carries the release claim notice, says
   expect(modal).toHaveAttribute("data-mode", "mock");
   expect(modal).toHaveTextContent(/MOCK/);
   expect(modal).toHaveTextContent(CLAIM);
-  expect(modal).toHaveTextContent(/Everything on this page is simulated: a stub gateway and stub tool servers on loopback, nothing real is called/);
-  expect(modal).toHaveTextContent(/Real \(header\) adds only a gateway check, and only when the settings file sets a gateway \(AGI_GW_\*\)/);
+  expect(modal).toHaveTextContent(/Everything here is simulated: a stub gateway and stub tool servers on loopback/);
   expect(modal).not.toHaveTextContent(/Live is refused/);
   expect(screen.queryByTestId("release-banner")).toBeNull();
   expect(screen.queryByRole("region", { name: "Release claim notice" })).toBeNull();
@@ -73,7 +72,7 @@ test("when /api/info reports source real the modal says REAL, that only the gate
   render(<App />);
   await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(/REAL/);
-  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/The Privilege gateway check calls your real gateway door with an agent key; every scenario run still goes through the stub gateway and stub tool servers/);
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Real adds only a gateway check, sent to the gateway the settings file sets \(AGI_GW_\*\)\. Scenario runs and tool servers stay simulated/);
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(CLAIM);
 });
 
@@ -82,13 +81,13 @@ test("choosing Real posts the mode and the modal re-reads /api/info: it says REA
   render(<App />);
   await screen.findByRole("option", { name: /Unattended hold/ });
   expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
-  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Real \(header\) adds only a gateway check/);
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Everything here is simulated/);
   expect(screen.getByTestId("mode-modal")).not.toHaveTextContent(/Live is refused/);
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
   await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
   await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
   expect(api.requests.some((r) => r.url === "/api/mode" && r.method === "POST" && JSON.parse(r.init.body).source === "real")).toBe(true);
-  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/The Privilege gateway check calls your real gateway door/);
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Real adds only a gateway check/);
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
   await userEvent.selectOptions(screen.getByTestId("mode-select"), "mock");
   await waitFor(() => expect(api.armed).toBe("mock"));
@@ -326,4 +325,17 @@ test("both diagram files place every box, give every arrow its ports, agree with
   }
   const phone = Math.max(...NARROW.nodes.map((n) => n.x)) + 170;
   expect(phone).toBeLessThanOrEqual(390);
+});
+
+// A modal line is read in a glance: at most two short sentences, in both modes, and the unverified release claim is never dropped.
+test.each([["mock", {}], ["real", { source: "real" }]])("the %s modal line is at most two short sentences and still says the release claim is UNVERIFIED", async (mode, opts) => {
+  fakeApi(opts);
+  render(<App />);
+  await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", mode));
+  const line = document.getElementById("mode-modal-line").textContent;
+  const sentences = line.split(/(?<=\.)\s+(?=[A-Z])/);
+  expect(sentences.length).toBeLessThanOrEqual(2);
+  for (const s of sentences) expect(s.split(/\s+/).length).toBeLessThanOrEqual(25);
+  expect(line).toMatch(CLAIM);
+  expect(line).not.toMatch(/nothing real/i);
 });
