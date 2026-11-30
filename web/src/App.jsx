@@ -39,11 +39,11 @@ const ENGINE_LIVE_REFUSED = " GATEWAY_INSPECTOR_MODE=live is set and is refused:
 // The trace panel only ever shows scenario runs, and those go through the stub in Mock and in Real. Only the gateway-check card calls a real gateway.
 const TRACE_BASIS = "Simulated: the lab's in-process stub gateway runs the checks in this order, so these decisions are what it computed. Scenario runs always go through the stub, in Mock and in Real; only the Privilege gateway card above calls a real gateway.";
 
-// The Real-or-mock modal replaced the long release-claim banner. It shows nothing until /api/info answers (and nothing if it fails): the mode is not known. Its line keeps what the banner said that a viewer must not miss: everything is simulated,
-// the Ping release claim this app simulates is UNVERIFIED on our tenant, and Real is only a gateway check. The "Four scope checks" heading still carries the UNVERIFIED tag on every call.
+// The Real-or-mock modal replaced the long release-claim banner. It shows nothing until /api/info answers (and nothing if it fails): the mode is not known. Each line is at most two short sentences and keeps what the banner said that a viewer must not miss: everything is simulated,
+// the Ping release claim this app simulates is UNVERIFIED on our tenant, and (Real line) Real is only a gateway check. The "Four scope checks" heading still carries the UNVERIFIED tag on every call.
 const MODE_LINES = {
-  mock: "Everything on this page is simulated: a stub gateway and stub tool servers on loopback, nothing real is called. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant. Real (header) adds only a gateway check, and only when the settings file sets a gateway (AGI_GW_*).",
-  real: "The Privilege gateway check calls your real gateway door with an agent key; every scenario run still goes through the stub gateway and stub tool servers. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
+  mock: "Everything here is simulated: a stub gateway and stub tool servers on loopback. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
+  real: "Real adds only a gateway check, sent to the gateway the settings file sets (AGI_GW_*). Scenario runs and tool servers stay simulated, and the Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
 };
 
 // "What Privilege did" under the Run result: one exchange per call of the run that has an answer. Calls still waiting for a human are named, not drawn.

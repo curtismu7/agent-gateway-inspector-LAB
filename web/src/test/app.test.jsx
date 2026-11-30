@@ -265,7 +265,7 @@ test("Real is refused: Real is disabled so the click does nothing and the page s
   expect(screen.getByTestId("mode-select")).toHaveValue("mock");
   expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
   expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
-  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/only when the settings file sets a gateway \(AGI_GW_\*\)/);
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Everything here is simulated/);
   expect(screen.getByRole("option", { name: /real/i })).toBeDisabled();
   expect(api.requests.slice(before).filter((r) => r.method !== "GET")).toEqual([]);
   await userEvent.selectOptions(screen.getByTestId("mode-select"), "mock");

@@ -4,7 +4,7 @@ Agent Gateway Inspector is an inspector for an AI/agent gateway that makes allow
 
 > **Ping release claim (2026-11-02), UNVERIFIED on our tenant.** The four scope layers, the third outcome (hold for a human, shown by the code as `pause`) and the single-use, call-bound approvals described below are what Ping's release is claimed to do (deck slide 52). They are simulated here. Our tenant has an earlier version of the gateway, so there is no live path for the scenarios: the header has a Mock/Real toggle, Real is only the gateway check, and the engine's Live is refused. Names marked *lab-invented* have no field in the console swagger; names marked *console swagger name* exist there (2026-10-31, schema only: the schema proves the name, not the behaviour).
 
-Nothing real is involved. The gateway is a stub that runs inside the server process; the agents are scripts; the tool servers behind it are three tiny HTTP servers on loopback.
+In Mock nothing real is involved; Real adds one check of the gateway set in the settings file (AGI_GW_*), and everything else stays simulated. The gateway is a stub that runs inside the server process; the agents are scripts; the tool servers behind it are three tiny HTTP servers on loopback.
 
 ```
  scripted agent  -->  stub gateway  -->  policy engine  -->  allow  -->  stub upstream (127.0.0.1:5851-5853)

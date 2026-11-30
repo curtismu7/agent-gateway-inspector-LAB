@@ -126,3 +126,11 @@ test('the doctor script prints the scope layers check and the talk track covers 
   const talk = read('docs/talk-track.md');
   for (const t of ['Scope layer 1', 'Unattended hold', 'Replay the same approval', 'Challenge', 'Technical value', 'Business value']) assert.ok(talk.includes(t), t);
 });
+
+test('README and architecture do not claim nothing real is touched without saying Real adds a gateway check', () => {
+  for (const d of ['README.md', 'docs/architecture.md']) {
+    const text = read(d);
+    assert.doesNotMatch(text, /(^|[.]\s+)Nothing real is (touched|involved)/, `${d}: unqualified "Nothing real" claim`);
+    assert.match(text, /In Mock nothing real is (touched|involved); Real adds one check of the gateway/, `${d}: must say what Real adds`);
+  }
+});
