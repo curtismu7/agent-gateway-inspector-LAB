@@ -1,5 +1,8 @@
 // Thin fetch wrapper. Same origin only. No credentials, no cookies, no custom auth headers: the server refuses them.
+// (The one extra header, x-arm-token, is the Real arming token from lib/arm.js; installArmFetch adds it to every /api/ request.)
 // A POST body is JSON, the only body type the server accepts.
+
+import { setArmToken } from "./arm.js";
 
 async function call(path, method = "GET", body) {
   const init = { method, headers: { Accept: "application/json" }, credentials: "same-origin" };
@@ -18,7 +21,12 @@ async function call(path, method = "GET", body) {
 
 export const getInfo = () => call("/api/info");
 export const getMode = () => call("/api/info");
-export const postMode = (source) => call("/api/mode", "POST", { source });
+// Real answers with armToken, kept for this tab only; Mock drops it. A refused Real (409) leaves the old token to the server to disarm.
+export const postMode = async (source) => {
+  const out = await call("/api/mode", "POST", { source });
+  setArmToken(source === "real" ? out?.armToken : null);
+  return out;
+};
 export const getHealth = () => call("/api/health");
 export const getDiagram = (name) => call(`/api/diagrams/${encodeURIComponent(name)}`);
 export const getScenarios = () => call("/api/scenarios");

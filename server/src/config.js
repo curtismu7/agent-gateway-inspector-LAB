@@ -2,8 +2,9 @@
 // shared settings file is read by every standalone app, and another app's MODE must not switch this one.
 //
 // This app has a Mock/Real toggle on every page (Real is only the gateway check, see app.js), but the engine's LIVE IS REFUSED. Mock is the in-process stub gateway and the three stub tool
-// servers on loopback. Live would be a real gateway, and there is none to talk to: the Ping release this app simulates (2026-11-02)
-// is not on our tenant and the app has no client for a real gateway. Live therefore passes only when every guard below passes,
+// servers on loopback. Live would run the scenarios on a real gateway that has the Ping release this app simulates (2026-11-02), and
+// that release is not on our tenant, so there is none to run them on. (The Real toggle does call a configured gateway, but only to list its
+// tools and send one probe call: the app has no way to run scenarios there.) Live therefore passes only when every guard below passes,
 // and the last one cannot. Anything that is not mock or live is an error, never a silent fallback.
 import { isLoopbackHost } from './safety.js';
 
@@ -24,7 +25,7 @@ export function liveGuards(env = process.env) {
   return [
     { id: 'owner-opt-in', ok: env[MODE_KEY] === 'live', detail: `${MODE_KEY}=live is set in the shared settings file or the environment` },
     { id: 'loopback-bind', ok: isLoopbackHost(host) || Boolean(env.GATEWAY_INSPECTOR_BIND), detail: 'the server is bound to loopback, or GATEWAY_INSPECTOR_BIND is set (the container does: it binds inside and is published on 127.0.0.1 only); any value of GATEWAY_INSPECTOR_BIND passes this guard, so it proves nothing about the address' },
-    { id: 'live-gateway', ok: false, detail: 'a real gateway to talk to: none, because the release is not on our tenant and this app has no client for one' },
+    { id: 'live-gateway', ok: false, detail: 'a real gateway with the Ping release this app simulates, to run the scenarios on: none, because the release is not on our tenant (the Real gateway check only lists tools and sends one probe call)' },
   ];
 }
 export const liveRefusal = (env = process.env) => {
