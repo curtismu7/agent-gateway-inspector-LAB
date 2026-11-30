@@ -3,6 +3,11 @@
   Canonical copy lives in AI-DEMO-Standalone/shared/top-menu/. Each app vendors an
   identical copy into web/src/top-menu/ (check with scripts/check-top-menu.sh).
   Colours come only from the standalone-ui.css tokens. Layout only, no new colours.
+
+  Final-UI header (W4, spec 2026-11-29-final-ui-standard §5): the bar's visual block
+  (.shell-bar container, .seg, .tbtn, .pop, .sheet, container queries, mode-chip) lives
+  in the SHARED standalone-ui.css so every lab and the mock agree. This file keeps only
+  what is specific to the TopMenu component: the rows, the sign-in slot, the label chrome.
 */
 
 /* All controls in the bar are one uniform height. */
@@ -18,7 +23,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   /* Same theme-aware text as the control fill: dark on light, white on dark (owner, 2026-11-13). */
   color: var(--text);
@@ -34,15 +39,13 @@
 .top-menu select,
 .top-menu a.top-menu__shelf {
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
   padding: 0 0.7rem;
   border-radius: 8px;
-  /* Filled control + strong border so the controls read on any header, light or dark (owner, 2026-11-13).
-     Light: pale fill, near-black border and text. Dark: dark fill, white border and text.
-     The fill is --control-bg (the family control token); the fallback keeps an older standalone-ui.css working. */
+  /* Filled control + strong border so the controls read on any header, light or dark (owner, 2026-11-13). */
   background: var(--control-bg, var(--surface-2));
   color: var(--text);
-  border: 1px solid var(--text);
+  border: 1px solid var(--border);
   cursor: pointer;
   text-decoration: none;
   display: inline-flex;
@@ -53,39 +56,25 @@
 .top-menu button:hover,
 .top-menu select:hover,
 .top-menu a.top-menu__shelf:hover {
-  border-color: var(--text);
   filter: brightness(1.08);
 }
 
-/* Shelf stands out: Ping-red (fixed brand red, NOT the lab's remapped --accent), with the arrow from ::after */
-.top-menu {
-  /* Ping red comes from the family tokens in standalone-ui.css (--accent/--accent-deep/--on-accent);
-     literals here would fail the labs' CSS-standard tests, which scan this vendored file. */
-}
-.top-menu a.top-menu__shelf--accent {
+/* Lab-provided ShelfLink (children) keeps the fixed Ping-red chrome. */
+.top-menu a.shelf-link,
+.shell-bar a.shelf-link {
   background: var(--accent);
   color: var(--on-accent);
-  border-color: var(--accent-deep);
+  border: 1px solid var(--accent-deep);
   font-weight: 700;
 }
+.top-menu a.shelf-link::after,
+.shell-bar a.shelf-link::after { content: " \2197"; }
+.top-menu a.shelf-link:hover,
+.shell-bar a.shelf-link:hover { background: var(--accent-deep); border-color: var(--on-accent); }
 
-.top-menu a.top-menu__shelf--accent:hover {
-  background: var(--accent-deep);
-  border-color: var(--on-accent);
-}
-
-.top-menu a.top-menu__shelf--accent::after { content: " \2197"; }
-.top-menu a.top-menu__shelf--accent,
-.top-menu a.shelf-link { vertical-align: middle; align-self: center; }
-
-.top-menu button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: var(--accent);
-}
-
-.top-menu button:disabled {
-  opacity: 0.5;
+.top-menu button:disabled,
+.top-menu button[aria-disabled="true"] {
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -96,23 +85,6 @@
 
 .top-menu .top-menu__theme select {
   min-width: 5.5rem;
-}
-
-/* Mock/Real stands out: accent-filled select. */
-.top-menu select.top-menu__mode {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: var(--accent-deep, var(--accent));
-  font-weight: 700;
-}
-
-.top-menu select.top-menu__mode:hover {
-  border-color: var(--on-accent);
-}
-
-.top-menu select.top-menu__mode option {
-  color: var(--text);
-  background: var(--surface);
 }
 
 /* The one primary in the bar: Sign in. */
@@ -130,14 +102,14 @@
   gap: 0.5rem;
 }
 
-/* Owner-approved layout (2026-11-11): three right-aligned rows; the app's shell-bar
-   keeps brand + nav on the top line at the left. */
+/* Final-UI (W4): ONE right-aligned row; the sheet and popover position against the
+   app's positioned shell-bar (the app's shell-bar must set position: relative). */
 .top-menu {
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.55rem;
+  align-items: center;
+  gap: 0.6rem;
   padding-left: 1rem;
+  position: static;
 }
 
 .top-menu__row {
@@ -146,6 +118,22 @@
   gap: 0.6rem;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+/* The View popover hangs at the right end of the bar. Like the sheet it is positioned against the bar (the app's shell-bar has
+   position: relative), so .top-menu must stay unpositioned: anchored to it, the phone sheet opened off-screen. */
+.top-menu .pop {
+  top: calc(100% + 6px);
+  right: 16px;
+}
+
+/* The phone menu sheet drops below the bar: full width of the bar's container. */
+.top-menu .sheet {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 60;
 }
 
 /* Sign in stands alone: centered on the bar's top line. The slot is absolutely
@@ -160,20 +148,6 @@
   align-items: center;
   gap: 0.4rem;
 }
-
-/* Lab-provided ShelfLink (children) gets the same fixed Ping-red as the built-in Shelf link.
-   Placed under .top-menu/.shell-bar scopes so the --ping-red vars resolve. */
-.top-menu a.shelf-link,
-.shell-bar a.shelf-link {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 1px solid var(--accent-deep);
-  font-weight: 700;
-}
-.top-menu a.shelf-link::after,
-.shell-bar a.shelf-link::after { content: " \2197"; }
-.top-menu a.shelf-link:hover,
-.shell-bar a.shelf-link:hover { background: var(--accent-deep); border-color: var(--on-accent); }
 
 /* Release notes dialog (what the version button opens when the lab passes no onVersion).
    The overlay and fallbacks are the dialog's own tokens: they are defined here (the checker's

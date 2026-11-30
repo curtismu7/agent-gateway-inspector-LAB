@@ -55,7 +55,7 @@ export default function ModeModal({ mode, lines, suppress = false, storageKey = 
   return (
     <div className="mode-modal-backdrop">
       <div className="mode-modal" role="dialog" aria-modal="true" aria-labelledby="mode-modal-word" aria-describedby="mode-modal-line" data-testid="mode-modal" data-mode={m}>
-        <div className="mode-modal-word" id="mode-modal-word">{m === "real" ? "REAL" : "MOCK"}</div>
+        <div className="mode-chip" id="mode-modal-word" data-mode={m}>{m === "real" ? "REAL" : "MOCK"}</div>
         <p id="mode-modal-line">{line}</p>
         <button type="button" ref={button} onClick={close} data-testid="mode-modal-ok">Got it</button>
       </div>
