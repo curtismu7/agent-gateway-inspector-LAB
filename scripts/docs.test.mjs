@@ -134,3 +134,18 @@ test('README and architecture do not claim nothing real is touched without sayin
     assert.match(text, /In Mock nothing real is (touched|involved); Real adds one check of the gateway/, `${d}: must say what Real adds`);
   }
 });
+
+test('CLAUDE.md, the package description and the shelf entry say what Mock simulates and what Real adds, never "nothing real is touched"', () => {
+  const shelf = JSON.parse(read('docs/shelf-entry.json')).demos[0];
+  const lines = {
+    'CLAUDE.md': read('CLAUDE.md'),
+    'package.json description': JSON.parse(read('package.json')).description,
+    'shelf-entry description': shelf.description,
+  };
+  for (const [where, text] of Object.entries(lines)) {
+    assert.doesNotMatch(text, /nothing real is touched/i, `${where}: unqualified "nothing real" claim`);
+    assert.match(text, /in Mock everything is simulated/i, `${where}: must say Mock is simulated`);
+    assert.match(text, /Real adds (just )?one check of the (configured gateway|gateway set in the settings file)/, `${where}: must say what Real adds`);
+  }
+  assert.ok(shelf.description.length <= 300, 'shelf description length rule');
+});
