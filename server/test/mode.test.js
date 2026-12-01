@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createApp, startHttpServer } from '../src/app.js';
+import { createApp, realDoorFrom, startHttpServer } from '../src/app.js';
 import { MODES, MODE_KEY, liveGuards, liveRefusal, modeFrom } from '../src/config.js';
 import { allPassed, runChecks } from '../src/doctor.js';
 import { createRuntime } from '../src/runtime.js';
@@ -161,4 +161,16 @@ test('the loopback-bind guard passes for any GATEWAY_INSPECTOR_BIND value, and i
   assert.equal(g({}).ok, true);
   assert.equal(g({ GATEWAY_INSPECTOR_BIND: '0.0.0.0' }).ok, true);
   assert.match(g({}).detail, /any value of GATEWAY_INSPECTOR_BIND passes this guard/);
+});
+
+test('Real settings: the AGI_GW_* environment variables win over the same key in the settings file, key by key, and an empty variable does not', (t) => {
+  const file = path.join(tmp(t), 'gw.env');
+  fs.writeFileSync(file, 'AGI_GW_URL=http://127.0.0.1:1\nAGI_GW_APPS=file-door\nAGI_GW_KEY_FILEKEY=k1\n');
+  const fromFile = realDoorFrom({ STANDALONE_ENV: file, HOME: '/nonexistent' });
+  assert.equal(fromFile.origin, 'http://127.0.0.1:1');
+  assert.deepEqual(fromFile.apps, ['file-door']);
+  const mixed = realDoorFrom({ STANDALONE_ENV: file, HOME: '/nonexistent', AGI_GW_URL: 'http://127.0.0.1:2', AGI_GW_KEY_ENVKEY: 'k2', AGI_GW_APPS: '' });
+  assert.equal(mixed.origin, 'http://127.0.0.1:2', 'the environment URL wins over the file');
+  assert.deepEqual(mixed.apps, ['file-door'], 'an empty variable is ignored');
+  assert.deepEqual(mixed.callers.map((c) => c.id).sort(), ['envkey', 'filekey'], 'keys from both are kept');
 });

@@ -1,5 +1,5 @@
 // Real arming is per tab: the token POST /api/mode hands back lives in this tab's sessionStorage and goes on every /api/ request, the
-// vendored gateway card's own fetches included. A second tab has no token and stays in Mock. The server side is tested in server/test.
+// vendored gateway card's own fetches included. A tab that never pressed Real has no token and stays in Mock. The server side is tested in server/test.
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
