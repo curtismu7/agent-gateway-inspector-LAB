@@ -206,7 +206,7 @@ const MOCK_WHY = {
 // One line on the lab's stdout: what the boot path (app.js) hands to the run log. A run log made without a writer is silent, so tests stay quiet unless one asserts on the lines.
 export const stdoutLine = (line) => process.stdout.write(`${line}\n`);
 const REAL_WHY = {
-  person: 'This lab signs nobody in. The gateway check sends an agent key from the settings file; nothing about a person reaches the lab.',
+  person: 'This lab signs nobody in. The gateway check sends an agent key from the settings file or the environment; nothing about a person reaches the lab.',
   agent: 'The lab sends the agent key and gets the door\'s reply (shown under Agent gateway). It reads no gateway log, so it does not claim the gateway logged the key.',
   authorize: 'This lab does not call PingOne Authorize.',
   privilege: 'The lab only sees the door\'s reply: it cannot tell Privilege\'s policy decision from the gateway\'s own, and it reads no Privilege log, so nothing is claimed here.',

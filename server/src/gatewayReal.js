@@ -226,6 +226,6 @@ export function rule19View(door, wantedMode) {
   return {
     source: wantedMode,
     realAvailable: Boolean(door),
-    realReason: door ? null : 'Real needs the gateway settings (see the README): gateway URL, door names and an agent key in the shared settings file.',
+    realReason: door ? null : 'Real needs the gateway settings (see the README): gateway URL, door names and an agent key in the shared settings file or the environment.',
   };
 }

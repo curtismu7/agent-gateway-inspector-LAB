@@ -193,3 +193,16 @@ test('nit fixes: the README is exact about duplicated tabs, the 50-token cap and
   assert.match(armed, /ARM_MAX = 50;/);
   assert.match(armed, /while \(armed\.size >= max\) armed\.delete\(armed\.keys\(\)\.next\(\)\.value\)/);
 });
+
+test('in-app wording: every place that says where Real gets the gateway or the key also names the environment', () => {
+  const env = /environment/;
+  const help = read('web/src/helpContent.js');
+  assert.match(help, /only when a gateway is set in the settings file or, key by key and winning over it, in AGI_GW_\* environment variables/);
+  assert.doesNotMatch(help, /only when the settings file sets a gateway/);
+  const app = read('web/src/App.jsx');
+  assert.match(app, /sent to the gateway set in the settings file or in AGI_GW_\* environment variables, which win/);
+  assert.doesNotMatch(app, /the gateway the settings file sets/);
+  assert.match(read('server/src/app.js').match(/export const LIVE_REFUSAL = .*/)[0], /or as environment variables \(a variable wins over the file\)/);
+  assert.match(read('server/src/gatewayReal.js').match(/realReason: .*/)[0], env);
+  assert.match(read('server/src/runObs.js').match(/person: 'This lab signs nobody in.*/)[0], env);
+});
