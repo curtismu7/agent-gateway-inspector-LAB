@@ -149,3 +149,44 @@ test('CLAUDE.md, the package description and the shelf entry say what Mock simul
   }
   assert.ok(shelf.description.length <= 300, 'shelf description length rule');
 });
+
+test('nit fixes: the docs say the AGI_GW_* environment wins over the settings file, and the probe follows only a successful list', () => {
+  const app = read('server/src/app.js');
+  // What the docs claim has to be what realDoorFrom does: the file is read first, then each non-empty AGI_GW_* variable is appended after it (the last value of a key wins).
+  assert.match(app, /for \(const \[k, v\] of Object\.entries\(env\)\) if \(k\.startsWith\('AGI_GW_'\) && v\) text \+= /);
+  assert.match(app, /if \(listing\.ok\) \{\s*\/\/ The refusal probe/);
+  const claude = read('CLAUDE.md');
+  assert.match(claude, /overlaid key by key by AGI_GW_\* environment variables, which win/);
+  assert.match(claude, /AGI_GW_\* environment variable overriding the same key in the file/);
+  assert.doesNotMatch(claude, /gateway set in the settings file \(AGI_GW_\*\)/);
+  assert.match(read('README.md'), /overlaid on the file's, key by key, and win over the same key there/);
+  assert.match(read('docs/architecture.md'), /key by key and winning over it, in AGI_GW_\* environment variables/);
+  const shelf = JSON.parse(read('docs/shelf-entry.json')).demos[0].description;
+  const lines = { 'CLAUDE.md': claude, 'package.json description': JSON.parse(read('package.json')).description, 'shelf-entry description': shelf, 'server/src/config.js': read('server/src/config.js') };
+  for (const [where, text] of Object.entries(lines)) {
+    assert.doesNotMatch(text, /a tool list and a probe call/, `${where}: the probe is not always sent`);
+    assert.doesNotMatch(text, /lists tools and sends one probe call/, `${where}: the probe is not always sent`);
+  }
+  for (const where of ['CLAUDE.md', 'package.json description', 'shelf-entry description']) assert.match(lines[where], /tool list and, (only )?(when|if) (that|the list) succeeds, a probe call/, where);
+  assert.ok(shelf.length <= 300, 'shelf description length rule');
+  assert.match(read('README.md'), /only when it succeeds, one refused probe/);
+  assert.match(read('README.md'), /only when the list succeeds\) one `tools\/call` probe/);
+});
+
+test('nit fixes: the README is exact about duplicated tabs, the 50-token cap and which fetch calls carry the token', () => {
+  const readme = read('README.md');
+  assert.match(readme, /`sessionStorage` is copied by the browser's Duplicate tab and by `window\.open` from an armed tab/);
+  assert.match(readme, /the same visitor, not another one/);
+  assert.doesNotMatch(readme, /Another tab or visitor has no token/);
+  assert.match(readme, /\*\*The 50-token cap, and who can use it\.\*\*/);
+  assert.match(readme, /The effect is a fall back to Mock, never to a wider mode/);
+  assert.match(readme, /needs a configured gateway \(without one the request is refused with 409/);
+  assert.match(readme, /only when `fetch` is called with a string that starts with `\/api\/`/);
+  assert.match(readme, /A `Request` object, a `URL` object or an absolute same-origin URL/);
+  // The code comments say the same, and the cap in armed.js is still 50 with the drop-longest-idle rule the README describes.
+  assert.match(read('web/src/lib/arm.js'), /only a string starting with "\/api\/" gets the header/);
+  assert.match(read('web/src/lib/arm.js'), /COPY of\n\/\/ sessionStorage/);
+  const armed = read('server/src/armed.js');
+  assert.match(armed, /ARM_MAX = 50;/);
+  assert.match(armed, /while \(armed\.size >= max\) armed\.delete\(armed\.keys\(\)\.next\(\)\.value\)/);
+});

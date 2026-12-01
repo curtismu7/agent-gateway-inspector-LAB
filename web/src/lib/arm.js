@@ -1,5 +1,7 @@
 // The arming token for Real. POST /api/mode {source:"real"} answers with armToken; this tab keeps it in sessionStorage (one tab, one
-// arming: a second tab or visitor has no token and stays in Mock) and sends it in x-arm-token on every same-origin /api/ request.
+// arming: a tab that never pressed Real has no token and stays in Mock; a duplicated tab or a window.open from an armed tab gets a COPY of
+// sessionStorage, so it starts with the same token, which is the same visitor sharing one server-side arming) and sends it in x-arm-token on
+// every fetch whose URL is a string starting with /api/.
 // The token is a random value the server hands out; it is not a credential for the gateway and is never shown or logged.
 const KEY = "agi-arm-token";
 export const ARM_HEADER = "x-arm-token";
@@ -16,6 +18,8 @@ export function setArmToken(token) {
 
 // The vendored gateway card (privilege-check) calls fetch itself and cannot be edited here, so every same-origin /api/ request carries the
 // header from one place. Returns a function that puts the previous fetch back.
+// Limit (known, documented in the README): only a string starting with "/api/" gets the header. A Request object, a URL object or an absolute
+// same-origin URL passes through without it and is Mock. Nothing in the app calls fetch that way; if something starts to, handle it here first.
 export function installArmFetch() {
   const base = globalThis.fetch;
   const armed = (input, init) => {

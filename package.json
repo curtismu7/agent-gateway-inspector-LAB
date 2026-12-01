@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Inspector for an AI/agent gateway (PingOne Privilege) that allows, denies or pauses agent tool calls. Driven by an in-process stub gateway; in Mock everything is simulated. Scenarios run in mock only; Real adds just one check of the configured gateway, a tool list and a probe call (the simulated Ping release is not on our tenant).",
+  "description": "Inspector for an AI/agent gateway (PingOne Privilege) that allows, denies or pauses agent tool calls. Driven by an in-process stub gateway; in Mock everything is simulated. Scenarios run in mock only; Real adds just one check of the configured gateway: a tool list and, only if the list succeeds, a probe call (the simulated Ping release is not on our tenant).",
   "license": "MIT",
   "workspaces": [
     "server",

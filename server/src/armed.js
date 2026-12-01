@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 
 export const ARM_HEADER = 'x-arm-token';
 export const ARM_TTL_MS = 10 * 60 * 1000; // idle time after which an armed client falls back to Mock
-export const ARM_MAX = 50; // armed clients kept; arming past the cap drops the longest-idle one (it falls back to Mock)
+export const ARM_MAX = 50; // armed clients kept; arming past the cap drops the longest-idle one (it falls back to Mock). Any loopback client that can arm (a configured gateway is needed) can use this to push another tab out: the effect is a fall back to Mock only (README, "The 50-token cap")
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
