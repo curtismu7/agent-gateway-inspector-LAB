@@ -160,6 +160,9 @@ test('nit fixes: the docs say the AGI_GW_* environment wins over the settings fi
   assert.match(claude, /AGI_GW_\* environment variable overriding the same key in the file/);
   assert.doesNotMatch(claude, /gateway set in the settings file \(AGI_GW_\*\)/);
   assert.match(read('README.md'), /overlaid on the file's, key by key, and win over the same key there/);
+  // README line 3 (the intro) is the one a first pass missed: no doc may still say the gateway comes from the settings file alone.
+  for (const f of ['README.md', 'CLAUDE.md', 'docs/architecture.md']) assert.doesNotMatch(read(f), /gateway set in the settings file \(AGI_GW_\*\)/, `${f}: AGI_GW_* environment variables also count`);
+  assert.match(read('README.md').split('\n')[2], /Real adds one check of the gateway set in the settings file or, key by key and winning over it, in AGI_GW_\* environment variables/);
   assert.match(read('docs/architecture.md'), /key by key and winning over it, in AGI_GW_\* environment variables/);
   const shelf = JSON.parse(read('docs/shelf-entry.json')).demos[0].description;
   const lines = { 'CLAUDE.md': claude, 'package.json description': JSON.parse(read('package.json')).description, 'shelf-entry description': shelf, 'server/src/config.js': read('server/src/config.js') };

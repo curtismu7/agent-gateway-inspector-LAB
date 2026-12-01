@@ -1,6 +1,6 @@
 # Agent Gateway Inspector LAB
 
-An inspector for an AI/agent gateway (PingOne Privilege) that allows, denies or pauses (holds for a human) agent tool calls, keeps a decision buffer and a hash-chained audit trail, and is driven by an in-process stub gateway. In Mock nothing real is touched; Real adds one check of the gateway set in the settings file (AGI_GW_*), and everything else stays simulated.
+An inspector for an AI/agent gateway (PingOne Privilege) that allows, denies or pauses (holds for a human) agent tool calls, keeps a decision buffer and a hash-chained audit trail, and is driven by an in-process stub gateway. In Mock nothing real is touched; Real adds one check of the gateway set in the settings file or, key by key and winning over it, in AGI_GW_* environment variables, and everything else stays simulated.
 
 Tier: Tester
 Repo: https://github.com/curtismu7/agent-gateway-inspector-LAB
