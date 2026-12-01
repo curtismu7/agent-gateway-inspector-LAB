@@ -43,7 +43,7 @@ const TRACE_BASIS = "Simulated: the lab's in-process stub gateway runs the check
 // the Ping release claim this app simulates is UNVERIFIED on our tenant, and (Real line) Real is only a gateway check. The "Four scope checks" heading still carries the UNVERIFIED tag on every call.
 const MODE_LINES = {
   mock: "Everything here is simulated: a stub gateway and stub tool servers on loopback. The Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
-  real: "Real adds only a gateway check, sent to the gateway the settings file sets (AGI_GW_*). Scenario runs and tool servers stay simulated, and the Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
+  real: "Real adds only a gateway check, sent to the gateway set in the settings file or in AGI_GW_* environment variables, which win. Scenario runs and tool servers stay simulated, and the Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
 };
 
 // "What Privilege did" under the Run result: one exchange per call of the run that has an answer. Calls still waiting for a human are named, not drawn.

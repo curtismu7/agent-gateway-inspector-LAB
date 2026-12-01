@@ -14,7 +14,7 @@ import { stdoutLine } from './runObs.js';
 import { ARM_HEADER, createArmed } from './armed.js';
 
 // The reason the Mock/Real toggle gives for Real when the gateway settings are absent.
-export const LIVE_REFUSAL = 'Real is not configured: set AGI_GW_URL, AGI_GW_APPS and at least one AGI_GW_KEY_<NAME> in the shared settings file (~/Development/.env, or STANDALONE_ENV). Mock keeps working.';
+export const LIVE_REFUSAL = 'Real is not configured: set AGI_GW_URL, AGI_GW_APPS and at least one AGI_GW_KEY_<NAME> in the shared settings file (~/Development/.env, or STANDALONE_ENV) or as environment variables (a variable wins over the file). Mock keeps working.';
 // The reason /api/gateway-check gives in Mock when a gateway IS configured: it is configured, just not armed.
 export const NOT_ARMED = 'A gateway is configured; choose Real in the header to arm the check.';
 // Real mode reads the one shared settings file for the gateway-hop keys this app allows (prefix AGI_).

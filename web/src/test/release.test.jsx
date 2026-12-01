@@ -72,7 +72,7 @@ test("when /api/info reports source real the modal says REAL, that only the gate
   render(<App />);
   await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(/REAL/);
-  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Real adds only a gateway check, sent to the gateway the settings file sets \(AGI_GW_\*\)\. Scenario runs and tool servers stay simulated/);
+  expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Real adds only a gateway check, sent to the gateway set in the settings file or in AGI_GW_\* environment variables, which win\. Scenario runs and tool servers stay simulated/);
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(CLAIM);
 });
 
