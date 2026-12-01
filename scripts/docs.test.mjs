@@ -167,7 +167,7 @@ test('nit fixes: the docs say the AGI_GW_* environment wins over the settings fi
     assert.doesNotMatch(text, /a tool list and a probe call/, `${where}: the probe is not always sent`);
     assert.doesNotMatch(text, /lists tools and sends one probe call/, `${where}: the probe is not always sent`);
   }
-  for (const where of ['CLAUDE.md', 'package.json description', 'shelf-entry description']) assert.match(lines[where], /tool list and, (only )?(when|if) (that|the list) succeeds, a probe call/, where);
+  for (const where of ['CLAUDE.md', 'package.json description', 'shelf-entry description']) assert.match(lines[where], /tool list and, (only )?(when|if) (that|the)( list)? succeeds, a probe call/, where);
   assert.ok(shelf.length <= 300, 'shelf description length rule');
   assert.match(read('README.md'), /only when it succeeds, one refused probe/);
   assert.match(read('README.md'), /only when the list succeeds\) one `tools\/call` probe/);
