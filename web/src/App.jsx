@@ -26,6 +26,8 @@ const initialTheme = () => {
 const initialFont = () => { const f = safe(() => localStorage.getItem("agi.font"), null); return ["S", "M", "L"].includes(f) ? f : "M"; };
 const POLL_MS = 2000;
 const count = (calls, d) => calls.filter((c) => c.decision === d).length;
+const compactShell = (header) => header.getBoundingClientRect().width <= 899;
+const desktopMenu = (menu) => getComputedStyle(menu).display === "none";
 // The "What Privilege did" panel shows the calls of the current Run (and the retries made from them). A call that has no answer yet
 // (waiting for a human) has trace null; it appears here as soon as a later reply carries its trace.
 const noteTraces = (prev, calls) => {
@@ -46,14 +48,21 @@ const MODE_LINES = {
   real: "Real adds only a gateway check, sent to the gateway set in the settings file or in AGI_GW_* environment variables, which win. Scenario runs and tool servers stay simulated, and the Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
 };
 
-// TopMenu repeats its children in the bar and the open sheet, but deliberately exposes no
-// placement prop. Start this lab-owned group inert so its hidden bar copy cannot receive
-// focus; only the mounted copy that belongs to the open sheet removes that guard.
+// TopMenu repeats this lab-owned group in the bar and open sheet. Key each instance so
+// reconciliation never carries the bar copy's inert state into the interactive sheet.
 function ShelfTools() {
   const groupRef = useRef(null);
   useEffect(() => {
     const group = groupRef.current;
-    if (group) group.toggleAttribute("inert", !group.closest('[data-testid="menu-sheet"]'));
+    const header = group?.closest(".shell-bar");
+    if (!group || !header) return undefined;
+    const bar = !group.closest('[data-testid="menu-sheet"]');
+    group.classList.toggle("hide-sm", bar); // only the desktop bar's duplicate hides compactly
+    const update = () => group.toggleAttribute("inert", bar && compactShell(header));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(header);
+    return () => observer.disconnect();
   }, []);
   return <div className="top-menu__desktop-tools" ref={groupRef} inert=""><ShelfLink /><VerifyMark id="agent-gateway-inspector" /></div>;
 }
@@ -278,8 +287,38 @@ export default function App() {
   }, []);
 
   const setThemePersist = (t) => { setTheme(t); safe(() => localStorage.setItem("agi-theme", t)); };
+  const headerRef = useRef(null);
   const navRef = useRef("inspector");
   navRef.current = view;
+  const dismissMenu = (menu) => {
+    if (!menu || menu.getAttribute("aria-expanded") !== "true") return;
+    if (desktopMenu(menu)) {
+      // HTMLElement.click() is inert on a CSS-hidden control; React's delegated handler
+      // must still see the dismissal when a resize hides Menu before the observer runs.
+      menu.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    } else menu.click();
+  };
+  const focusDismissedMenu = (next) => {
+    const menu = document.querySelector('[data-testid="menu-button"]');
+    dismissMenu(menu);
+    if (desktopMenu(menu)) document.querySelector(`.shell-bar__nav button:nth-child(${next === "diagram" ? 2 : 1})`)?.focus();
+    else menu?.focus();
+  };
+  // TopMenu owns the sheet. Reconcile it when its compact Menu becomes a desktop control,
+  // and do not leave focus on body if the sheet itself owned it before being removed.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return undefined;
+    const observer = new ResizeObserver(() => {
+      const menu = header.querySelector('[data-testid="menu-button"]');
+      if (!menu || compactShell(header) || menu.getAttribute("aria-expanded") !== "true") return;
+      const focusWasInSheet = document.activeElement?.closest('[data-testid="menu-sheet"]');
+      dismissMenu(menu);
+      if (focusWasInSheet || document.activeElement === document.body) header.querySelector('.shell-bar__nav [aria-pressed="true"]')?.focus();
+    });
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
   const closeMenuOnTab = useCallback((event) => {
     const link = event.target.closest('[data-testid="menu-sheet"] a[href]');
     if (!link) return;
@@ -291,20 +330,21 @@ export default function App() {
     const next = link.getAttribute("href") === "#diagram" ? "diagram" : "inspector";
     navRef.current = next;
     setView(next);
-    menu.click();
-    menu.focus();
+    focusDismissedMenu(next);
   }, []);
   const closeMenuOnEscape = useCallback((event) => {
     if (event.key !== "Escape") return;
     const menu = document.querySelector('[data-testid="menu-button"]');
+    // Only a mounted sheet owns this Escape. Resize reconciliation restores focus at the
+    // breakpoint; never intercept a later Escape belonging to View, Help or another control.
     if (menu?.getAttribute("aria-expanded") !== "true") return;
-    event.preventDefault(); event.stopPropagation(); menu.click(); menu.focus();
+    event.preventDefault(); event.stopPropagation(); focusDismissedMenu(navRef.current);
   }, []);
   const scenario = scenarios.find((s) => s.id === scenarioId);
   return (
     <div className="app" data-presenter={presenter ? "on" : undefined}>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
-      <header className="top shell-bar" onClick={closeMenuOnTab} onKeyDown={closeMenuOnEscape}>
+      <header ref={headerRef} className="top shell-bar" onClick={closeMenuOnTab} onKeyDown={closeMenuOnEscape}>
         <div className="shell-brand"><span className="brand-mark" aria-hidden="true">AG</span><span className="shell-brand__text"><h1>Agent Gateway Inspector LAB</h1><span className="shell-brand__tag">Inspect agent tool calls before they run</span></span></div>
         <span className="mode-chip" data-mode={source} data-testid="mode-badge">Mode: {source === "real" ? "Real" : "Mock"}<span className="sr-only">{source === "real" ? ": the gateway check calls a real gateway; scenario runs still go through the stub" : ": a stub gateway and stub tool servers on loopback, nothing real"}</span></span>
         <nav className="shell-bar__nav" aria-label="Views">
@@ -321,8 +361,9 @@ export default function App() {
             help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
             version={info?.version || null}
             onReset={presenter ? undefined : reset}
+            compactChildren={<ShelfTools />}
           >
-            <ShelfTools />
+            <ShelfTools key="shelf-tools" />
             <div className="top-menu__nav-slot">
               <nav className="sheet__nav" aria-label="Menu views">
                 <a href="#inspector" aria-current={view === "inspector" ? "page" : undefined}>Inspector</a>

@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App.jsx";
 import { call, paused, entry, DIAGRAM_DOCS } from "./fixtures.js";
@@ -47,7 +47,26 @@ function fakeApi(opts = {}) {
   return state;
 }
 
-afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); });
+
+function mockShellLayout(initialWidth = 1000) {
+  let width = initialWidth;
+  const observers = new Set();
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function () { return { width: this.matches(".shell-bar") ? width : 0 }; });
+  const computedStyle = window.getComputedStyle;
+  vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const style = computedStyle(element, pseudo);
+    if (element.matches('[data-testid="menu-button"]')) Object.defineProperty(style, "display", { value: width >= 900 ? "none" : "inline-flex" });
+    return style;
+  });
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback) { this.callback = callback; observers.add(this); }
+    observe(element) { this.element = element; }
+    unobserve() {}
+    disconnect() { observers.delete(this); }
+  });
+  return (next) => { width = next; for (const observer of observers) if (observer.element?.matches(".shell-bar")) observer.callback([{ target: observer.element }]); };
+}
 
 test("the web client posts the rule 19 mode route to the server's /api/mode", async () => {
   const api = await import("../lib/api.js");
@@ -317,6 +336,7 @@ test("presenter mode (P, Esc): the mode stays, the toggle, Reset and theme go; t
 });
 
 test("the final shell has one brand, navigation and tool row; View owns theme and text size", async () => {
+  const resize = mockShellLayout();
   fakeApi({ shelf: { shelfUrl: "https://shelf.example", demos: [{ id: "agent-gateway-inspector", verification: { status: "verified", label: "Verified", note: "" } }] } });
   render(<App />);
   await screen.findByRole("option", { name: "Benign call" });
@@ -327,12 +347,15 @@ test("the final shell has one brand, navigation and tool row; View owns theme an
   expect(document.querySelectorAll("header.shell-bar > .shell-brand")).toHaveLength(1);
   expect(screen.getByRole("navigation", { name: "Views", hidden: true })).toBeInTheDocument();
   expect(screen.queryByTestId("theme-select")).toBeNull();
-  await waitFor(() => expect(document.querySelector(".shell__menu + .top-menu__desktop-tools .verify")).toBeInTheDocument());
-  const hiddenTools = document.querySelector(".shell__menu + .top-menu__desktop-tools");
-  expect(hiddenTools).toHaveAttribute("inert");
-  expect(hiddenTools.querySelectorAll(".shelf-link")).toHaveLength(1);
-  expect(hiddenTools.querySelectorAll(".verify")).toHaveLength(1);
+  await waitFor(() => expect(document.querySelector(".top-menu__row > .top-menu__desktop-tools .verify")).toBeInTheDocument());
+  const desktopTools = document.querySelector(".top-menu__row > .top-menu__desktop-tools");
+  expect(desktopTools).not.toHaveAttribute("inert");
+  expect(desktopTools.querySelectorAll(".shelf-link")).toHaveLength(1);
+  expect(desktopTools.querySelectorAll(".verify")).toHaveLength(1);
   expect(document.querySelectorAll(".shelf-link")).toHaveLength(1);
+  await userEvent.click(within(desktopTools).getByRole("link", { name: "Shelf" }));
+  await act(async () => resize(800));
+  await waitFor(() => expect(desktopTools).toHaveAttribute("inert"));
   expect(screen.queryByTestId("menu-sheet")).toBeNull();
   expect(screen.queryByTestId("view-pop")).toBeNull();
   await userEvent.click(screen.getByTestId("view-menu"));
@@ -341,6 +364,7 @@ test("the final shell has one brand, navigation and tool row; View owns theme an
   await waitFor(() => expect(screen.queryByTestId("view-pop")).toBeNull());
   expect(screen.getByTestId("view-menu")).toHaveFocus();
   await userEvent.click(screen.getByTestId("menu-button"));
+  within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Diagram" }).focus();
   const sheet = screen.getByRole("navigation", { name: "Menu" });
   expect(within(sheet).getByTestId("sheet-mode")).toHaveTextContent("Mode: Mock");
   expect(document.querySelector('.shell__menu > .top-menu__desktop-tools')).toBeNull();
@@ -351,7 +375,7 @@ test("the final shell has one brand, navigation and tool row; View owns theme an
   expect(document.querySelectorAll(".shelf-link")).toHaveLength(2);
   expect(document.querySelectorAll(".shelf-link:not([inert] .shelf-link)")).toHaveLength(1);
   expect(within(sheet).getByRole("link", { name: "Inspector" })).toHaveAttribute("aria-current", "page");
-  await userEvent.click(within(sheet).getByRole("link", { name: "Diagram" }));
+  fireEvent.click(within(sheet).getByRole("link", { name: "Diagram" })); // jsdom cannot measure the compact trigger; production clicks it.
   await waitFor(() => expect(document.querySelectorAll(".react-flow__node")).toHaveLength(7));
   expect(screen.queryByTestId("menu-sheet")).toBeNull();
   expect(screen.getByTestId("menu-button")).toHaveFocus();
@@ -359,6 +383,20 @@ test("the final shell has one brand, navigation and tool row; View owns theme an
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByTestId("menu-sheet")).toBeNull());
   expect(screen.getByTestId("menu-button")).toHaveFocus();
+});
+
+test("resize with an open sheet reconciles Menu state and restores visible desktop focus", async () => {
+  const resize = mockShellLayout(800);
+  fakeApi();
+  render(<App />);
+  await screen.findByRole("option", { name: "Benign call" });
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  await userEvent.click(screen.getByTestId("menu-button"));
+  within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Inspector" }).focus();
+  await act(async () => resize(1000));
+  await waitFor(() => expect(screen.queryByTestId("menu-sheet")).toBeNull());
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: "Inspector", exact: true })).toHaveFocus();
 });
 
 test("no request carries a workspace header: there is one workspace", async () => {

@@ -43,6 +43,7 @@ try {
   await page.route('**/api/shelf', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ shelfUrl: 'https://shelf.example', demos: [{ id: 'agent-gateway-inspector', verification: { status: 'verified', label: 'Verified', note: '' } }] }) }));
   const shot = (name) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
   const active = () => page.evaluate(() => `${document.activeElement?.tagName}|${document.activeElement?.textContent?.trim().slice(0, 40)}`);
+  const namedDesktopTabIsFocused = (name) => page.getByRole('button', { name, exact: true }).evaluate((el) => el === document.activeElement && el.getClientRects().length > 0).catch(() => false);
   const status = () => page.getByTestId('run-status').innerText();
   const runDone = (re) => page.waitForFunction((s) => new RegExp(s).test(document.querySelector('[data-testid="run-status"]').textContent), re.source);
   const noPhoneOverflow = () => page.waitForFunction(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.documentElement.scrollWidth <= window.innerWidth + 1)))));
@@ -65,6 +66,17 @@ try {
   check(/script-src 'self'/.test(csp) && !/unsafe-eval/.test(csp), 'the page is served with a same-origin CSP');
 
   await page.getByRole('button', { name: 'Run', exact: true }).and(page.locator(':enabled')).waitFor();
+
+  // The visible desktop copy of Shelf is a working link, not the inert guard used by a hidden duplicate.
+  const desktopShelf = page.locator('.top-menu__row > .top-menu__desktop-tools:not([inert]) .shelf-link');
+  await desktopShelf.waitFor();
+  await desktopShelf.focus();
+  check(await desktopShelf.evaluate((el) => el === document.activeElement && el.getClientRects().length > 0), 'desktop Shelf accepts keyboard focus in the visible bar');
+  await desktopShelf.evaluate((el) => { el.dataset.clicked = ''; el.addEventListener('click', (event) => { event.preventDefault(); el.dataset.clicked = 'yes'; }, { once: true }); }); // prove activation without opening the controlled fixture URL
+  await desktopShelf.click();
+  check((await desktopShelf.getAttribute('data-clicked')) === 'yes', 'desktop Shelf can be clicked without an inert ancestor intercepting the event');
+  // Start an independent keyboard walk at the document start without disturbing product handlers.
+  await page.locator('body').click({ position: { x: 1, y: 500 } });
 
   // Keyboard only: skip link first, then Tab to Run, press Enter on the default scenario (benign). The Privilege gateway
   // card sits between the header and the picker, so the Run button is a few Tab stops further in.
@@ -239,11 +251,13 @@ try {
   await page.locator('[data-testid="menu-sheet"] .top-menu__desktop-tools:not([inert]) .shelf-link').waitFor();
   await page.getByTestId('menu-button').focus();
   await page.keyboard.press('Tab');
-  check(await page.evaluate(() => {
+  const compactShelfState = await page.evaluate(() => {
     const focused = document.activeElement;
     const slot = focused.closest('.top-menu__desktop-tools');
-    return focused.matches('.shelf-link') && slot?.closest('[data-testid="menu-sheet"]') !== null && !slot.hasAttribute('inert') && document.querySelectorAll('.shelf-link:not([inert] .shelf-link)').length === 1;
-  }), 'compact Menu has one keyboard-reachable Shelf link, in its open sheet');
+    const groups = [...document.querySelectorAll('.top-menu__desktop-tools')].map((group) => ({ inert: group.hasAttribute('inert'), sheet: Boolean(group.closest('[data-testid="menu-sheet"]')), parent: group.parentElement.className, visible: group.getClientRects().length > 0 }));
+    return { focused: focused.matches('.shelf-link'), inSheet: slot?.closest('[data-testid="menu-sheet"]') !== null, slotInert: slot?.hasAttribute('inert'), interactive: [...document.querySelectorAll('.shelf-link')].filter((link) => link.getClientRects().length && !link.closest('[inert]')).length, groups };
+  });
+  check(compactShelfState.focused && compactShelfState.inSheet && !compactShelfState.slotInert && compactShelfState.interactive === 1, `compact Menu has one keyboard-reachable Shelf link, in its open sheet (${JSON.stringify(compactShelfState)})`);
   await page.getByTestId('menu-sheet').getByRole('link', { name: 'Diagram', exact: true }).click();
   await page.locator('.react-flow__node').first().waitFor();
   check((await page.getByTestId('menu-sheet').count()) === 0 && await page.getByTestId('menu-button').evaluate((el) => el === document.activeElement), 'compact menu selection closes the sheet and restores Menu focus');
@@ -257,6 +271,22 @@ try {
   await page.getByTestId('menu-button').click();
   await page.getByTestId('menu-sheet').getByRole('link', { name: 'Inspector', exact: true }).click();
 
+  // A resize may hide Menu before Escape or navigation dismisses the sheet. The state must not
+  // survive that transition, and focus must land on a visible desktop destination, not body.
+  await page.getByTestId('menu-button').click();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('[data-testid="menu-sheet"]') && document.activeElement?.matches('.shell-bar__nav button')).catch(() => {});
+  check((await page.getByTestId('menu-sheet').count()) === 0 && await namedDesktopTabIsFocused('Inspector'), `resize then Escape closes the sheet and focuses the visible Inspector tab (active: ${await active()})`);
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-sheet').getByRole('link', { name: 'Diagram', exact: true }).focus();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('[data-testid="menu-sheet"]') && document.activeElement?.matches('.shell-bar__nav button')).catch(() => {});
+  check((await page.getByTestId('menu-sheet').count()) === 0 && await namedDesktopTabIsFocused('Diagram'), `resize then navigation closes the sheet and focuses the visible Diagram tab (active: ${await active()})`);
+  await page.setViewportSize({ width: 900, height: 800 });
+
   // Phone viewport: only the Menu sheet carries navigation and tools.
   await page.locator('#scenario-select').selectOption('rate-burst');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -267,7 +297,7 @@ try {
   check(await page.getByRole('navigation', { name: 'Views', exact: true }).isHidden(), 'desktop navigation is hidden from the phone flow');
   await shot('8-phone-light');
   await page.getByTestId('menu-button').click();
-  check((await page.getByTestId('menu-sheet').getByRole('link', { name: 'Inspector', exact: true }).getAttribute('aria-current')) === 'page', 'phone sheet names the current destination');
+  check((await page.getByTestId('menu-sheet').getByRole('link', { name: 'Diagram', exact: true }).getAttribute('aria-current')) === 'page', 'phone sheet names the current destination after resize navigation');
   await page.getByTestId('menu-sheet').getByRole('button', { name: 'Dark', exact: true }).click();
   check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'phone sheet controls the dark theme');
   await shot('8b-phone-sheet-dark');
