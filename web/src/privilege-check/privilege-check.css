@@ -23,7 +23,7 @@
 .pcard__title { margin: 0; font-size: 1rem; }
 .pcard__retry {
   border: 1px solid var(--border); border-radius: 7px; background: var(--control-bg, var(--surface-2, transparent));
-  color: var(--text); padding: 0.25rem 0.6rem; font-size: 0.8rem; cursor: pointer;
+  color: var(--text); padding: 0.25rem 0.6rem; font-size: var(--fs-xs); cursor: pointer;
 }
 .pcard__retry.primary {
   border-color: var(--primary-edge, transparent);
@@ -35,7 +35,7 @@
 .pcard__note--honest { color: var(--pcard-muted); }
 .pcard__note--error { color: var(--pcard-error); }
 .pcard__facts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0.35rem 0; padding: 0; }
-.pcard__fact dt { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pcard-muted); }
+.pcard__fact dt { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--pcard-muted); }
 .pcard__fact dd { margin: 0; font-size: 0.95rem; }
 .pcard__mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; word-break: break-all; }
 .pcard__line { margin: 0.45rem 0 0.2rem; }

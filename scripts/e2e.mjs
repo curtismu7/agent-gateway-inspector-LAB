@@ -33,7 +33,7 @@ fs.mkdirSync(shots, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || undefined });
 try {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, colorScheme: 'light' });
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, colorScheme: 'light' });
   const external = []; const errors = []; const dialogs = [];
   page.on('request', (r) => { if (!r.url().startsWith(base) && !/^(data|blob):/.test(r.url())) external.push(r.url()); });
   page.on('pageerror', (e) => errors.push(e.message));
@@ -179,7 +179,9 @@ try {
   await shot('4-audit-tamper-light');
 
   // Dark theme + diagram
-  await page.getByTestId('theme-select').selectOption('dark');
+  await page.getByTestId('view-menu').click();
+  await page.getByTestId('view-theme-dark').click();
+  await page.getByTestId('view-menu').click();
   check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'theme toggles to dark');
   await shot('5-inspector-dark');
   await page.getByRole('button', { name: 'Diagram' }).click();
@@ -213,7 +215,9 @@ try {
   await shot('6-diagram-dark');
   await page.getByRole('button', { name: 'Reset diagram' }).click();
   check((await page.getByTestId('caption').innerText()).includes('Press Simulate') && (await page.locator('.fbox[data-on="true"]').count()) === 0, 'diagram Reset clears the highlight');
-  await page.getByTestId('theme-select').selectOption('light');
+  await page.getByTestId('view-menu').click();
+  await page.getByTestId('view-theme-light').click();
+  await page.getByTestId('view-menu').click();
   await shot('7-diagram-light');
 
   // Reset
@@ -225,15 +229,44 @@ try {
   await page.locator('.audit-verify--ok').waitFor();
   check(/Chain verified/.test(await page.getByTestId('verify-result').innerText()), 'after Reset the new audit epoch verifies');
 
-  // Narrow viewport
+  // Compact keeps every tool reachable through the Menu sheet.
+  await page.setViewportSize({ width: 900, height: 800 });
+  check((await page.locator('header.shell-bar').boundingBox()).height <= 64, 'compact shell is one row no taller than 64px');
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-sheet').getByRole('link', { name: 'Diagram', exact: true }).click();
+  await page.locator('.react-flow__node').first().waitFor();
+  check((await page.getByTestId('menu-sheet').count()) === 0 && await page.getByTestId('menu-button').evaluate((el) => el === document.activeElement), 'compact menu selection closes the sheet and restores Menu focus');
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-sheet').getByRole('button', { name: 'Dark', exact: true }).click();
+  check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'compact sheet controls the dark theme');
+  await shot('7b-compact-dark');
+  await page.getByTestId('menu-sheet').getByRole('button', { name: 'Light', exact: true }).click();
+  await page.keyboard.press('Escape');
+  check((await page.getByTestId('menu-sheet').count()) === 0, 'Escape closes the compact menu');
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-sheet').getByRole('link', { name: 'Inspector', exact: true }).click();
+
+  // Phone viewport: only the Menu sheet carries navigation and tools.
   await page.locator('#scenario-select').selectOption('rate-burst');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await runDone(/^Ran "Rate burst"/);
-  await page.setViewportSize({ width: 390, height: 800 });
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 390px (inspector)');
+  await page.setViewportSize({ width: 375, height: 800 });
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 375px (inspector)');
+  check(await page.getByRole('navigation', { name: 'Views', exact: true }).isHidden(), 'desktop navigation is hidden from the phone flow');
   await shot('8-phone-light');
-  await page.getByRole('button', { name: 'Diagram' }).click();
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 390px (diagram)');
+  await page.getByTestId('menu-button').click();
+  check((await page.getByTestId('menu-sheet').getByRole('link', { name: 'Inspector', exact: true }).getAttribute('aria-current')) === 'page', 'phone sheet names the current destination');
+  await page.getByTestId('menu-sheet').getByRole('button', { name: 'Dark', exact: true }).click();
+  check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'phone sheet controls the dark theme');
+  await shot('8b-phone-sheet-dark');
+  await page.getByTestId('menu-sheet').getByRole('link', { name: 'Diagram', exact: true }).click();
+  await page.locator('.react-flow__node').first().waitFor();
+  check((await page.getByTestId('menu-sheet').count()) === 0 && await page.getByTestId('menu-button').evaluate((el) => el === document.activeElement), 'phone navigation closes its sheet and restores Menu focus');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 375px (diagram)');
+  await shot('8c-phone-diagram-dark');
+  await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-sheet').getByRole('button', { name: 'Light', exact: true }).click();
+  await page.getByTestId('menu-sheet').getByRole('link', { name: 'Inspector', exact: true }).click();
 
   check(external.length === 0, `no request left the origin ${JSON.stringify(external)}`);
   check(errors.length === 0, `no page or console errors ${JSON.stringify(errors)}`);

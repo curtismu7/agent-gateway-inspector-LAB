@@ -266,14 +266,36 @@ export default function App() {
   }, []);
 
   const setThemePersist = (t) => { setTheme(t); safe(() => localStorage.setItem("agi-theme", t)); };
+  const navRef = useRef("inspector");
+  navRef.current = view;
+  const closeMenuOnTab = useCallback((event) => {
+    const link = event.target.closest('[data-testid="menu-sheet"] a[href]');
+    if (!link) return;
+    const menu = document.querySelector('[data-testid="menu-button"]');
+    if (menu?.getAttribute("aria-expanded") !== "true") return;
+    // TopMenu leaves its phone sheet open for a lab-owned anchor. Selecting a destination
+    // is a dismissal, not an outside click; return focus to the control that opened it.
+    if (link.getAttribute("href") === `#${navRef.current}`) event.preventDefault();
+    const next = link.getAttribute("href") === "#diagram" ? "diagram" : "inspector";
+    navRef.current = next;
+    setView(next);
+    menu.click();
+    menu.focus();
+  }, []);
+  const closeMenuOnEscape = useCallback((event) => {
+    if (event.key !== "Escape") return;
+    const menu = document.querySelector('[data-testid="menu-button"]');
+    if (menu?.getAttribute("aria-expanded") !== "true") return;
+    event.preventDefault(); event.stopPropagation(); menu.click(); menu.focus();
+  }, []);
   const scenario = scenarios.find((s) => s.id === scenarioId);
   return (
     <div className="app" data-presenter={presenter ? "on" : undefined}>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
-      <header className="top">
-        <h1>Agent Gateway Inspector LAB</h1>
-        <span className="chip" data-testid="mode-badge">Mode: {source === "real" ? "Real" : "Mock"}<span className="sr-only">{source === "real" ? ": the gateway check calls a real gateway; scenario runs still go through the stub" : ": a stub gateway and stub tool servers on loopback, nothing real"}</span></span>
-        <nav className="top__nav" aria-label="Views">
+      <header className="top shell-bar" onClick={closeMenuOnTab} onKeyDown={closeMenuOnEscape}>
+        <div className="shell-brand"><span className="brand-mark" aria-hidden="true">AG</span><span className="shell-brand__text"><h1>Agent Gateway Inspector LAB</h1><span className="shell-brand__tag">Inspect agent tool calls before they run</span></span></div>
+        <span className="mode-chip" data-mode={source} data-testid="mode-badge">Mode: {source === "real" ? "Real" : "Mock"}<span className="sr-only">{source === "real" ? ": the gateway check calls a real gateway; scenario runs still go through the stub" : ": a stub gateway and stub tool servers on loopback, nothing real"}</span></span>
+        <nav className="shell-bar__nav" aria-label="Views">
           <button type="button" className="tab" aria-pressed={view === "inspector"} onClick={() => setView("inspector")}>Inspector</button>
           <button type="button" className="tab" aria-pressed={view === "diagram"} onClick={() => setView("diagram")}>Diagram</button>
         </nav>
@@ -282,14 +304,20 @@ export default function App() {
             mode={presenter ? undefined : { value: source === "real" ? "real" : "mock", onChange: selectMode, realAvailable, realHint: realReason }}
             theme={presenter ? undefined : { value: theme, onChange: setThemePersist }}
             fontSize={{ value: fontStep, onChange: setFontStep }}
-            present={{ active: presenter, onToggle: () => setPresenter((v) => !v), label: "Presenter" }}
+            present={{ active: presenter, onToggle: () => setPresenter((v) => !v), label: "Present (P)" }}
             talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
             help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
             version={info?.version || null}
             onReset={presenter ? undefined : reset}
           >
-            <ShelfLink />
-            <VerifyMark id="agent-gateway-inspector" />
+            <div className="top-menu__desktop-tools"><ShelfLink /><VerifyMark id="agent-gateway-inspector" /></div>
+            <div className="top-menu__nav-slot">
+              <nav className="sheet__nav" aria-label="Menu views">
+                <a href="#inspector" aria-current={view === "inspector" ? "page" : undefined}>Inspector</a>
+                <a href="#diagram" aria-current={view === "diagram" ? "page" : undefined}>Diagram</a>
+              </nav>
+            </div>
+            <p className="sheet__mode" data-testid="sheet-mode">Mode: {source === "real" ? "Real" : "Mock"}</p>
           </TopMenu>
         </div>
       </header>
@@ -299,7 +327,9 @@ export default function App() {
       {health && !health.unreachable && health.state !== "ready" && <div className="banner" data-state="warn" role="alert">Server health is {health.state}. Run <code>npm run doctor</code>.</div>}
       <main id="main" tabIndex={-1} className="page">
 
-        <PrivilegeCheck key={source} /> {/* the vendored card checks once on mount: a new key re-runs it when the armed source changes, so it never shows the old mode's answer */}
+        <section aria-labelledby="workspace-title">
+          <h2 id="workspace-title" className="sr-only">Gateway inspector workspace</h2>
+          <PrivilegeCheck key={source} /> {/* the vendored card checks once on mount: a new key re-runs it when the armed source changes, so it never shows the old mode's answer */}
         <section className="card picker" aria-label="Run a scenario">
           <h2 className="picker__title"><span className="step-num" data-n="1" aria-hidden="true"></span>Run a scenario</h2>
           <label htmlFor="scenario-select">Scenario</label>
@@ -340,6 +370,7 @@ export default function App() {
           </div>
         )}
         {view !== "diagram" && <Story active={-1} />}
+        </section>
       </main>
       <ModeModal mode={info ? (source === "real" ? "real" : "mock") : null} lines={MODE_LINES} storageKey="agi-mode" />
       <HelpDialog isOpen={helpOpen} onClose={() => setHelpOpen(false)} sections={HELP_SECTIONS} docsUrl="https://github.com/curtismu7/agent-gateway-inspector-LAB#readme" />

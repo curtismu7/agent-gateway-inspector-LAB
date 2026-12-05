@@ -79,7 +79,7 @@ test("the page flow: this tab arms Real and its check works; a second tab (no to
   const tab1 = render(<App />);
   await screen.findByRole("option", { name: /Benign/ });
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await userEvent.click(screen.getByTestId("mode-real"));
   await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real"));
   expect(sessionStorage.getItem("agi-arm-token")).toBe(TOKEN);
   // the vendored card re-runs on arming and its fetch carries the token
