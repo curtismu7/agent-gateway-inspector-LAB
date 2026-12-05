@@ -46,6 +46,18 @@ const MODE_LINES = {
   real: "Real adds only a gateway check, sent to the gateway set in the settings file or in AGI_GW_* environment variables, which win. Scenario runs and tool servers stay simulated, and the Ping release claim (2026-11-02) it simulates is UNVERIFIED on our tenant.",
 };
 
+// TopMenu repeats its children in the bar and the open sheet, but deliberately exposes no
+// placement prop. Start this lab-owned group inert so its hidden bar copy cannot receive
+// focus; only the mounted copy that belongs to the open sheet removes that guard.
+function ShelfTools() {
+  const groupRef = useRef(null);
+  useEffect(() => {
+    const group = groupRef.current;
+    if (group) group.toggleAttribute("inert", !group.closest('[data-testid="menu-sheet"]'));
+  }, []);
+  return <div className="top-menu__desktop-tools" ref={groupRef} inert=""><ShelfLink /><VerifyMark id="agent-gateway-inspector" /></div>;
+}
+
 // "What Privilege did" under the Run result: one exchange per call of the run that has an answer. Calls still waiting for a human are named, not drawn.
 function TracePanel({ traces }) {
   const entries = [...traces.entries()];
@@ -310,7 +322,7 @@ export default function App() {
             version={info?.version || null}
             onReset={presenter ? undefined : reset}
           >
-            <div className="top-menu__desktop-tools"><ShelfLink /><VerifyMark id="agent-gateway-inspector" /></div>
+            <ShelfTools />
             <div className="top-menu__nav-slot">
               <nav className="sheet__nav" aria-label="Menu views">
                 <a href="#inspector" aria-current={view === "inspector" ? "page" : undefined}>Inspector</a>

@@ -39,10 +39,13 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
+  // Deterministic availability fixture; this URL is never opened or counted as an external request.
+  await page.route('**/api/shelf', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ shelfUrl: 'https://shelf.example', demos: [{ id: 'agent-gateway-inspector', verification: { status: 'verified', label: 'Verified', note: '' } }] }) }));
   const shot = (name) => page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
   const active = () => page.evaluate(() => `${document.activeElement?.tagName}|${document.activeElement?.textContent?.trim().slice(0, 40)}`);
   const status = () => page.getByTestId('run-status').innerText();
   const runDone = (re) => page.waitForFunction((s) => new RegExp(s).test(document.querySelector('[data-testid="run-status"]').textContent), re.source);
+  const noPhoneOverflow = () => page.waitForFunction(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.documentElement.scrollWidth <= window.innerWidth + 1)))));
 
   await page.goto(`${base}/`);
   await page.getByTestId('mode-badge').waitFor();
@@ -233,6 +236,14 @@ try {
   await page.setViewportSize({ width: 900, height: 800 });
   check((await page.locator('header.shell-bar').boundingBox()).height <= 64, 'compact shell is one row no taller than 64px');
   await page.getByTestId('menu-button').click();
+  await page.locator('[data-testid="menu-sheet"] .top-menu__desktop-tools:not([inert]) .shelf-link').waitFor();
+  await page.getByTestId('menu-button').focus();
+  await page.keyboard.press('Tab');
+  check(await page.evaluate(() => {
+    const focused = document.activeElement;
+    const slot = focused.closest('.top-menu__desktop-tools');
+    return focused.matches('.shelf-link') && slot?.closest('[data-testid="menu-sheet"]') !== null && !slot.hasAttribute('inert') && document.querySelectorAll('.shelf-link:not([inert] .shelf-link)').length === 1;
+  }), 'compact Menu has one keyboard-reachable Shelf link, in its open sheet');
   await page.getByTestId('menu-sheet').getByRole('link', { name: 'Diagram', exact: true }).click();
   await page.locator('.react-flow__node').first().waitFor();
   check((await page.getByTestId('menu-sheet').count()) === 0 && await page.getByTestId('menu-button').evaluate((el) => el === document.activeElement), 'compact menu selection closes the sheet and restores Menu focus');
@@ -251,7 +262,8 @@ try {
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await runDone(/^Ran "Rate burst"/);
   await page.setViewportSize({ width: 375, height: 800 });
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 375px (inspector)');
+  await noPhoneOverflow();
+  check(true, 'no horizontal page scroll at 375px (inspector)');
   check(await page.getByRole('navigation', { name: 'Views', exact: true }).isHidden(), 'desktop navigation is hidden from the phone flow');
   await shot('8-phone-light');
   await page.getByTestId('menu-button').click();
@@ -262,7 +274,8 @@ try {
   await page.getByTestId('menu-sheet').getByRole('link', { name: 'Diagram', exact: true }).click();
   await page.locator('.react-flow__node').first().waitFor();
   check((await page.getByTestId('menu-sheet').count()) === 0 && await page.getByTestId('menu-button').evaluate((el) => el === document.activeElement), 'phone navigation closes its sheet and restores Menu focus');
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no horizontal page scroll at 375px (diagram)');
+  await noPhoneOverflow();
+  check(true, 'no horizontal page scroll at 375px (diagram)');
   await shot('8c-phone-diagram-dark');
   await page.getByTestId('menu-button').click();
   await page.getByTestId('menu-sheet').getByRole('button', { name: 'Light', exact: true }).click();
