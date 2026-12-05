@@ -75,6 +75,9 @@ try {
   await desktopShelf.evaluate((el) => { el.dataset.clicked = ''; el.addEventListener('click', (event) => { event.preventDefault(); el.dataset.clicked = 'yes'; }, { once: true }); }); // prove activation without opening the controlled fixture URL
   await desktopShelf.click();
   check((await desktopShelf.getAttribute('data-clicked')) === 'yes', 'desktop Shelf can be clicked without an inert ancestor intercepting the event');
+  await page.getByTestId('reset').focus();
+  await page.keyboard.press('Tab');
+  check(await desktopShelf.evaluate((el) => el === document.activeElement && el.getClientRects().length > 0), 'desktop Shelf is reachable by keyboard Tab, not only a scripted focus call');
   // Start an independent keyboard walk at the document start without disturbing product handlers.
   await page.locator('body').click({ position: { x: 1, y: 500 } });
 
@@ -274,6 +277,7 @@ try {
   // A resize may hide Menu before Escape or navigation dismisses the sheet. The state must not
   // survive that transition, and focus must land on a visible desktop destination, not body.
   await page.getByTestId('menu-button').click();
+  await page.getByTestId('menu-sheet').getByRole('button', { name: 'Reset', exact: true }).focus(); // the sheet keeps a focused visible control across layout
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('[data-testid="menu-sheet"]') && document.activeElement?.matches('.shell-bar__nav button')).catch(() => {});
