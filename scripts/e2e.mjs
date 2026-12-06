@@ -158,6 +158,15 @@ try {
   await runDone(/^Ran "Scope layer 4/);
   const strip = page.getByTestId('scope-strip');
   await strip.waitFor();
+  // runDone() observes the run summary before select() has fetched and rendered the new call.
+  // Settle the four rendered verdicts; do not accept two stale ones or weaken the expected refusal.
+  await page.waitForFunction(() => {
+    const strip = document.querySelector('[data-testid="scope-strip"]');
+    const layer = strip?.querySelector('[data-layer="endUser"]');
+    return strip?.querySelectorAll('[data-state="pass"]').length === 3
+      && strip.querySelectorAll('[data-state="fail"]').length === 1
+      && layer?.getAttribute('data-state') === 'fail';
+  }, undefined, { timeout: 5000 });
   check((await strip.locator('[data-state="pass"]').count()) === 3 && (await strip.locator('[data-state="fail"]').count()) === 1, 'the four scope checks show three passed and the end-user layer refused');
   check(/UNVERIFIED on our tenant/.test(await strip.innerText()), 'the scope checks carry the release-claim UNVERIFIED tag');
   check(/Refused/.test(await strip.innerText()) && /scope_end_user/.test(await page.getByTestId('detail').innerText()), 'the refusal is in words, with its reason');
