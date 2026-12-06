@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../App.jsx";
 import { call, paused, entry, DIAGRAM_DOCS } from "./fixtures.js";
@@ -11,6 +11,7 @@ function fakeApi(opts = {}) {
   globalThis.fetch = vi.fn((url, init = {}) => {
     const method = init.method || "GET";
     state.requests.push({ url, method, init });
+    if (url === "/api/shelf") return json(state.shelf ?? { demos: [] });
     if (url === "/api/health") return json({ schema: "demo-health/1", state: "ready" });
     if (url === "/api/info") return json({ mode: "mock", source: "mock", requested: state.requested || "mock", modes: ["mock", "live"], live: { available: false, failed: ["owner-opt-in", "live-gateway"], needs: ["x", "y"] }, realAvailable: false, realReason: "Real is not available in this lab: there is no live gateway to talk to (the Ping release it simulates is not on the tenant), so it stays in mock." });
     if (url === "/api/mode" && method === "POST") {
@@ -46,7 +47,26 @@ function fakeApi(opts = {}) {
   return state;
 }
 
-afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); });
+
+function mockShellLayout(initialWidth = 1000) {
+  let width = initialWidth;
+  const observers = new Set();
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function () { return { width: this.matches(".shell-bar") ? width : 0 }; });
+  const computedStyle = window.getComputedStyle;
+  vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const style = computedStyle(element, pseudo);
+    if (element.matches('[data-testid="menu-button"]')) Object.defineProperty(style, "display", { value: width >= 900 ? "none" : "inline-flex" });
+    return style;
+  });
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback) { this.callback = callback; observers.add(this); }
+    observe(element) { this.element = element; }
+    unobserve() {}
+    disconnect() { observers.delete(this); }
+  });
+  return (next) => { width = next; for (const observer of observers) if (observer.element?.matches(".shell-bar")) observer.callback([{ target: observer.element }]); };
+}
 
 test("the web client posts the rule 19 mode route to the server's /api/mode", async () => {
   const api = await import("../lib/api.js");
@@ -142,14 +162,18 @@ test("the theme toggle sets data-theme and every request is same-origin and cred
   const api = fakeApi();
   render(<App />);
   await screen.findByRole("option", { name: "Benign call" });
-  await userEvent.selectOptions(screen.getByTestId("theme-select"), "dark");
+  await userEvent.click(screen.getByTestId("view-menu"));
+  await userEvent.click(screen.getByTestId("view-theme-dark"));
+  await userEvent.click(screen.getByRole("button", { name: "A+, larger text" }));
+  expect(document.documentElement.style.getPropertyValue("--fs")).toBe("18px");
   expect(["dark", "light"]).toContain(document.documentElement.dataset.theme);
   await userEvent.click(screen.getByRole("button", { name: "Run" }));
   await screen.findByText(/Ran "Benign call"/);
   for (const r of api.requests) {
     expect(r.url.startsWith("/api/")).toBe(true);
     expect(JSON.stringify(r.init.headers || {}).toLowerCase()).not.toMatch(/authorization|x-api-key|cookie/);
-    expect(r.init.credentials).toBe("same-origin");
+    // The vendored gateway-card check is mounted too; its endpoint is fixed by the component.
+    expect(["same-origin", undefined]).toContain(r.init.credentials);
   }
 });
 
@@ -243,9 +267,10 @@ test("the header has a Mock/Real toggle that shows the mode, and the modal says 
   fakeApi();
   render(<App />);
   await screen.findByRole("option", { name: "Benign call" });
-  expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+  expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
   // Rule 19: Real is disabled with the server's reason.
-  expect(screen.getByTestId("mode-select").querySelector('option[value="real"]')).toBeDisabled();
+  expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByTestId("mode-real")).toHaveAttribute("title", expect.stringContaining("Real is not"));
   expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
   expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(/MOCK/);
@@ -260,25 +285,24 @@ test("Real is refused: Real is disabled so the click does nothing and the page s
   render(<App />);
   await screen.findByRole("option", { name: "Benign call" });
   const before = api.requests.length;
-  // Rule 19: Real is disabled with the reason in its tooltip; a click on a disabled option fires nothing.
-  await userEvent.click(screen.getByTestId("mode-select"));
-  expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+  // Rule 19: Real is disabled with the reason in its tooltip; activation fires nothing.
+  await userEvent.click(screen.getByTestId("mode-real"));
+  expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
   expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Everything here is simulated/);
-  expect(screen.getByRole("option", { name: /real/i })).toBeDisabled();
+  expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-disabled", "true");
   expect(api.requests.slice(before).filter((r) => r.method !== "GET")).toEqual([]);
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "mock");
+  await userEvent.click(screen.getByTestId("mode-mock"));
   await waitFor(() => expect(screen.queryByTestId("live-note")).toBeNull());
 });
 
-test("rule 19: mock→mock posts /api/mode, gets the server's answer and the page stays mock", async () => {
+test("rule 19: activating the already selected Mock makes no duplicate POST and the page stays mock", async () => {
   const api = fakeApi();
   render(<App />);
   await screen.findByRole("option", { name: "Benign call" });
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "mock");
-  await waitFor(() => expect(api.requests.some((r) => r.url === "/api/mode" && r.method === "POST")).toBe(true));
-  expect(JSON.parse(api.requests.find((r) => r.url === "/api/mode").init.body)).toEqual({ source: "mock" });
+  await userEvent.click(screen.getByTestId("mode-mock"));
+  expect(api.requests.some((r) => r.url === "/api/mode" && r.method === "POST")).toBe(false);
   expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
   expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "mock");
 });
@@ -299,16 +323,80 @@ test("presenter mode (P, Esc): the mode stays, the toggle, Reset and theme go; t
   expect(document.querySelector(".app")).toHaveAttribute("data-presenter", "on");
   expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
   expect(screen.queryByTestId("release-banner")).toBeNull();
-  expect(screen.queryByTestId("mode-select")).toBeNull();
+  expect(screen.queryByTestId("mode-seg")).toBeNull();
   expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Diagram" }));
   expect(screen.queryByTestId("release-banner")).toBeNull();
   await userEvent.keyboard("{Escape}");
   expect(document.querySelector(".app")).not.toHaveAttribute("data-presenter");
-  expect(screen.getByTestId("mode-select")).toBeInTheDocument();
+  expect(screen.getByTestId("mode-mock")).toBeInTheDocument();
   document.getElementById("scenario-select").focus();
   await userEvent.keyboard("p");
   expect(document.querySelector(".app")).not.toHaveAttribute("data-presenter");
+});
+
+test("the final shell has one brand, navigation and tool row; View owns theme and text size", async () => {
+  const resize = mockShellLayout();
+  fakeApi({ shelf: { shelfUrl: "https://shelf.example", demos: [{ id: "agent-gateway-inspector", verification: { status: "verified", label: "Verified", note: "" } }] } });
+  render(<App />);
+  await screen.findByRole("option", { name: "Benign call" });
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  expect(document.querySelectorAll("header.shell-bar").item(0)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Gateway inspector workspace", level: 2 })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Privilege gateway", level: 3 })).toBeInTheDocument();
+  expect(document.querySelectorAll("header.shell-bar > .shell-brand")).toHaveLength(1);
+  expect(screen.getByRole("navigation", { name: "Views", hidden: true })).toBeInTheDocument();
+  expect(screen.queryByTestId("theme-select")).toBeNull();
+  await waitFor(() => expect(document.querySelector(".top-menu__row > .top-menu__desktop-tools .verify")).toBeInTheDocument());
+  const desktopTools = document.querySelector(".top-menu__row > .top-menu__desktop-tools");
+  expect(desktopTools).not.toHaveAttribute("inert");
+  expect(desktopTools.querySelectorAll(".shelf-link")).toHaveLength(1);
+  expect(desktopTools.querySelectorAll(".verify")).toHaveLength(1);
+  expect(document.querySelectorAll(".shelf-link")).toHaveLength(1);
+  await userEvent.click(within(desktopTools).getByRole("link", { name: "Shelf" }));
+  await act(async () => resize(800));
+  await waitFor(() => expect(desktopTools).toHaveAttribute("inert"));
+  expect(screen.queryByTestId("menu-sheet")).toBeNull();
+  expect(screen.queryByTestId("view-pop")).toBeNull();
+  await userEvent.click(screen.getByTestId("view-menu"));
+  expect(screen.getByTestId("view-pop")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByTestId("view-pop")).toBeNull());
+  expect(screen.getByTestId("view-menu")).toHaveFocus();
+  await userEvent.click(screen.getByTestId("menu-button"));
+  within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Diagram" }).focus();
+  const sheet = screen.getByRole("navigation", { name: "Menu" });
+  expect(within(sheet).getByTestId("sheet-mode")).toHaveTextContent("Mode: Mock");
+  expect(document.querySelector('.shell__menu > .top-menu__desktop-tools')).toBeNull();
+  await waitFor(() => expect(document.querySelector('[data-testid="menu-sheet"] .verify')).toBeInTheDocument());
+  expect(within(sheet).getByText("Shelf").closest(".top-menu__desktop-tools")).not.toHaveAttribute("inert");
+  expect(document.querySelectorAll(".verify")).toHaveLength(2);
+  expect(document.querySelectorAll(".verify:not([inert] .verify)")).toHaveLength(1);
+  expect(document.querySelectorAll(".shelf-link")).toHaveLength(2);
+  expect(document.querySelectorAll(".shelf-link:not([inert] .shelf-link)")).toHaveLength(1);
+  expect(within(sheet).getByRole("link", { name: "Inspector" })).toHaveAttribute("aria-current", "page");
+  fireEvent.click(within(sheet).getByRole("link", { name: "Diagram" })); // jsdom cannot measure the compact trigger; production clicks it.
+  await waitFor(() => expect(document.querySelectorAll(".react-flow__node")).toHaveLength(7));
+  expect(screen.queryByTestId("menu-sheet")).toBeNull();
+  expect(screen.getByTestId("menu-button")).toHaveFocus();
+  await userEvent.click(screen.getByTestId("menu-button"));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByTestId("menu-sheet")).toBeNull());
+  expect(screen.getByTestId("menu-button")).toHaveFocus();
+});
+
+test("resize with an open sheet reconciles Menu state and restores visible desktop focus", async () => {
+  const resize = mockShellLayout(800);
+  fakeApi();
+  render(<App />);
+  await screen.findByRole("option", { name: "Benign call" });
+  await userEvent.click(screen.getByTestId("mode-modal-ok"));
+  await userEvent.click(screen.getByTestId("menu-button"));
+  within(screen.getByTestId("menu-sheet")).getByRole("link", { name: "Inspector" }).focus();
+  await act(async () => resize(1000));
+  await waitFor(() => expect(screen.queryByTestId("menu-sheet")).toBeNull());
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: "Inspector", exact: true })).toHaveFocus();
 });
 
 test("no request carries a workspace header: there is one workspace", async () => {
