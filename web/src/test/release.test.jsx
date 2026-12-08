@@ -84,15 +84,15 @@ test("choosing Real posts the mode and the modal re-reads /api/info: it says REA
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Everything here is simulated/);
   expect(screen.getByTestId("mode-modal")).not.toHaveTextContent(/Live is refused/);
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await userEvent.click(screen.getByTestId("mode-real"));
   await waitFor(() => expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"));
   expect(api.requests.some((r) => r.url === "/api/mode" && r.method === "POST" && JSON.parse(r.init.body).source === "real")).toBe(true);
   expect(screen.getByTestId("mode-modal")).toHaveTextContent(/Real adds only a gateway check/);
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "mock");
+  await userEvent.click(screen.getByTestId("mode-mock"));
   await waitFor(() => expect(api.armed).toBe("mock"));
   await waitFor(() => expect(screen.queryByTestId("mode-modal")).toBeNull()); // MOCK was already acknowledged this session
-  expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+  expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the header chip follows the server's source: Mock says Mock, Real says Real and that scenarios still run on the stub", async () => {
@@ -101,13 +101,13 @@ test("the header chip follows the server's source: Mock says Mock, Real says Rea
   await screen.findByRole("option", { name: /Unattended hold/ });
   expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock");
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await userEvent.click(screen.getByTestId("mode-real"));
   await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real"));
   expect(screen.getByTestId("mode-badge")).toHaveTextContent(/scenario runs still go through the stub/);
   expect(screen.getByTestId("mode-badge")).not.toHaveTextContent("Mode: Mock");
   expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real"); // the chip and the modal agree
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "mock");
+  await userEvent.click(screen.getByTestId("mode-mock"));
   await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock"));
   expect(api.armed).toBe("mock");
 });
@@ -119,7 +119,7 @@ test("the gateway card re-runs when the armed source changes, so it never keeps 
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
   const checks = () => api.requests.filter((r) => r.url === "/api/gateway-check" && r.method === "POST").length;
   await waitFor(() => expect(checks()).toBe(1)); // once on mount
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await userEvent.click(screen.getByTestId("mode-real"));
   await waitFor(() => expect(checks()).toBe(2)); // again once Real is armed
   await new Promise((r) => setTimeout(r, 2500)); // and not on every poll
   expect(checks()).toBe(2);
@@ -134,11 +134,11 @@ test("a stale page catches up: the poll re-reads /api/info, so the source the se
   api.source = "real"; // the server reports this tab as armed
   await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real"), { timeout: 6000 });
   expect(screen.getByTestId("mode-modal")).toHaveAttribute("data-mode", "real");
-  expect(screen.getByTestId("mode-select")).toHaveValue("real");
+  expect(screen.getByTestId("mode-real")).toHaveAttribute("aria-pressed", "true");
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
   api.source = undefined; // the server forgot the arming (it expired, or the server restarted)
   await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Mock"), { timeout: 6000 });
-  expect(screen.getByTestId("mode-select")).toHaveValue("mock");
+  expect(screen.getByTestId("mode-mock")).toHaveAttribute("aria-pressed", "true");
 }, 20000);
 
 test("a /api/info read that fails at mount is retried: no modal until the mode is known, then the right one, with the failure shown meanwhile", async () => {
@@ -157,7 +157,7 @@ test("a /api/info read that fails right after a successful POST is not swallowed
   await screen.findByRole("option", { name: /Unattended hold/ });
   await userEvent.click(screen.getByTestId("mode-modal-ok"));
   api.infoFail = 1; // the POST will succeed, the re-read of /api/info will not
-  await userEvent.selectOptions(screen.getByTestId("mode-select"), "real");
+  await userEvent.click(screen.getByTestId("mode-real"));
   expect(await screen.findByTestId("info-note")).toHaveTextContent(/Could not read the mode from the server.*tries again every 2 seconds/);
   expect(api.armed).toBe("real");
   await waitFor(() => expect(screen.getByTestId("mode-badge")).toHaveTextContent("Mode: Real"), { timeout: 6000 });
